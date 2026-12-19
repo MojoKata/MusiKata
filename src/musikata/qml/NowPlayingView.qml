@@ -617,7 +617,7 @@ Rectangle {
             width: words.width
             elide: Text.ElideRight
             text: words.kicker
-            color: Theme.cyan
+            color: Theme.accentHi
             font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.6; capitalization: Font.AllUppercase }
         }
         Item { width: 1; height: 6 }

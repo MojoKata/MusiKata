@@ -1266,6 +1266,8 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"playback": {"resume": "yes"}}, "playback.resume isn't true or false"),
         ({"appearance": {"theme": "dusk"}}, "appearance.theme isn't system or dark or light"),
         ({"appearance": {"theme": None}}, "appearance.theme isn't"),
+        ({"appearance": {"palette": "dusk"}}, "appearance.palette isn't ember or neon or ocean"),
+        ({"appearance": {"palette": None}}, "appearance.palette isn't"),
         ({"appearance": {"tint": 1}}, "appearance.tint isn't true or false"),
         ({"appearance": {"text_size": 70}}, "appearance.text_size isn't 80 to 200 per cent"),
         ({"appearance": {"text_size": 210}}, "appearance.text_size isn't 80 to 200 per cent"),
@@ -1293,7 +1295,28 @@ def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
     assert got.playback.resume and got.online == settings.Online()
     a = got.appearance
     assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
-    assert a.smooth_scrolling and a.open_on_double_click
+    assert a.smooth_scrolling and a.open_on_double_click and a.palette == "ember"
+
+
+def test_the_palette_is_ember_unless_the_shared_file_names_another_and_is_kept_valid(tmp_path):
+    """R6.2.3, A2.10: a field added within format 1; a file without it, an older MusiKata's, is
+    Ember's, and one a newer MusiKata wrote with a palette this one doesn't know is too."""
+    assert parse({"format": 1, "appearance": {"theme": "dark"}}).appearance.palette == "ember"
+    got = parse({"format": 1, "appearance": {"palette": " Neon "}})  # as a person may write it
+    assert got.appearance.palette == "neon" and got.problems == ()
+    assert settings.shared_values(got)["appearance"]["palette"] == "neon"
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"theme": "dark", "later": 1}}))
+    for name in settings.PALETTES:
+        assert settings.set_appearance(str(path), HOME, "Other", palette=name)
+        doc = json.loads(path.read_text())
+        validate(doc, SCHEMA)
+        assert doc["format"] == 1
+        assert doc["appearance"] == {"theme": "dark", "later": 1, "palette": name}
+        assert settings.load(str(path), HOME).appearance.palette == name
+    doc["appearance"]["palette"] = "dusk"
+    with pytest.raises(jsonschema.ValidationError):
+        validate(doc, SCHEMA)
 
 
 def test_smooth_scrolling_is_on_unless_the_shared_file_says_off_and_is_kept_when_changed(tmp_path):

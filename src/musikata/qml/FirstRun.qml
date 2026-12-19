@@ -30,6 +30,7 @@ Window {
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
     property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
+    Binding { target: Theme; property: "palette"; value: win.settings.palette }  // R6.2.3
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
     Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
@@ -39,9 +40,9 @@ Window {
         height: 68
         radius: 20
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.cyan }
-            GradientStop { position: 0.55; color: Theme.accent }
-            GradientStop { position: 1; color: Theme.pink }
+            GradientStop { position: 0; color: Theme.icon[0] }
+            GradientStop { position: 0.55; color: Theme.icon[1] }
+            GradientStop { position: 1; color: Theme.icon[2] }
         }
         Repeater {
             model: [14, 28, 40, 22, 32, 16]

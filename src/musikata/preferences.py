@@ -41,6 +41,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from musikata_core import albums, organize, patterns, settings
 from musikata_core.genres import BUILT_IN as BUILT_IN_GENRES
 
+from . import palettes
 from .bridges import shown_path
 from .models import Searcher, size_text
 from .scrolling import Scrolling
@@ -168,12 +169,12 @@ def _row(key: str, name: str, about: str, kind: str, file: str, **more: Any) -> 
 
 
 def rows_of(group: str, state: State) -> list[dict[str, Any]]:
-    """The rows of `group` as QML shows them: each a dict of its key, name, the line saying what
-    it does (`about`), its control (`kind`: choice, switch, number, text, list, buttons, menu)
-    and that control's value and choices, the file it is in (ROOT or SHARED), what is wrong with
-    what was typed (`error`), whether it can be changed (`enabled`), and `later` when its effect
-    is a later version's. With no music folder (`State.folder`), the folder's groups have none
-    (`waiting_of`)."""
+    """The rows of `group` as QML shows them: each a dict of its key, name, the line saying what it
+    does (`about`), its control (`kind`: choice, switch, number, text, list, buttons, menu,
+    palette) and that control's value and choices, the file it is in (ROOT or SHARED), what is
+    wrong with what was typed (`error`), whether it can be changed (`enabled`), and `later` when
+    its effect is a later version's. With no music folder (`State.folder`), the folder's groups
+    have none (`waiting_of`)."""
     if not state.folder and group in FOLDER_GROUPS:
         return []
     t, a, p = state.root.tags, state.root.art, state.root.playlists
@@ -307,6 +308,10 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
         rows = [
             _row("appearance.theme", "Theme", "Match system follows the system's light or dark.",
                  "choice", SHARED, value=look["theme"], options=_options(THEMES)),
+            _row("appearance.palette", "Colour palette",
+                 "The visualizations, progress, buttons and selection.", "palette", SHARED,
+                 value=look.get("palette", settings.PALETTE), options=palettes.cards(),
+                 bars=list(palettes.BARS), wide=True),
             _row("appearance.analyzer_bands", "Analyzer bands",
                  "How many bands the 3D analyzer draws, from 32 Hz to 16 kHz.", "choice", SHARED,
                  value=look["analyzer_bands"], options=_options([(48, "48"), (96, "96"),
@@ -511,7 +516,7 @@ def change(key: str, value: object, state: State) -> Change | str:
     if kind == "switch":
         if not isinstance(value, bool):
             return "On or off"
-    elif kind in ("choice", "menu"):
+    elif kind in ("choice", "menu", "palette"):
         allowed = [o["value"] for o in row["options"]]
         if isinstance(value, bool) or value not in allowed:
             return f"One of {', '.join(str(o['label']) for o in row['options'])}"
@@ -672,6 +677,7 @@ class Preferences(QObject):
 
     changed = Signal()  # open or not, the group, its rows, the sheet
     darkChanged = Signal()
+    paletteChanged = Signal()
     pickRoot = Signal()  # General's Change…: Main.qml opens the folder dialog (R2.1)
     # a shared change, by group and fields, once given to the app: what lives beyond the window
     # follows it (Keep running and Start at login, R20.8: app.Session)
@@ -696,6 +702,7 @@ class Preferences(QObject):
         self._sheet = False
         self._message = ""
         self._dark = self._work_out_dark()
+        self._palette = self._chosen_palette()
         look = state.shared["appearance"]
         # the wheel's smooth scrolling (R6.13), as every view of the window reads it
         self._scrolling = Scrolling(
@@ -709,6 +716,9 @@ class Preferences(QObject):
     def _work_out_dark(self) -> bool:
         return dark_of(str(self.state.shared["appearance"]["theme"]), self._system())
 
+    def _chosen_palette(self) -> str:
+        return str(self.state.shared["appearance"].get("palette", settings.PALETTE))
+
     def _redo(self) -> None:
         look = self.state.shared["appearance"]
         self._scrolling.set_on(bool(look.get("smooth_scrolling", True)))
@@ -717,6 +727,10 @@ class Preferences(QObject):
         if dark != self._dark:
             self._dark = dark
             self.darkChanged.emit()
+        palette = self._chosen_palette()
+        if palette != self._palette:
+            self._palette = palette
+            self.paletteChanged.emit()
         self.changed.emit()
 
     def set_locked(self, locked: str) -> None:
@@ -966,6 +980,7 @@ class Preferences(QObject):
     sameText = QtProperty(str, lambda self: same_text(self.state), notify=changed)
     themes = QtProperty(list, _get_themes, notify=changed)
     dark = QtProperty(bool, lambda self: self._dark, notify=darkChanged)
+    palette = QtProperty(dict, lambda self: palettes.of(self._palette), notify=paletteChanged)
     scrolling = QtProperty(QObject, lambda self: self._scrolling, constant=True)  # R6.13
     sync = QtProperty(QObject, lambda self: self._sync, constant=True)  # R13.12
     scrollTo = QtProperty(str, lambda self: self._scroll, notify=changed)  # noqa: N815  # a tour's

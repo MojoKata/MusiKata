@@ -44,6 +44,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtQml import QQmlApplicationEngine
 
+from .palettes import SYSTEM_ICON
+
 log = logging.getLogger(__name__)
 
 QML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qml", "Tray.qml")
@@ -108,7 +110,7 @@ def tooltip(state: str, song: str = "") -> str:
 
 
 def icon_png(size: int = 64) -> bytes:
-    """The icon, `size` pixels square: the sidebar tile's gradient (R6.3) under sync's two
+    """The icon, `size` pixels square: the system icon's gradient (R6.2.3) under sync's two
     turning arrows, in white, which shows on a dark panel and a light one."""
     image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
@@ -116,7 +118,7 @@ def icon_png(size: int = 64) -> bytes:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / 20, size / 20)
     gradient = QLinearGradient(QPointF(0, 0), QPointF(20, 0))
-    for at, colour in ((0.0, "#22d3ee"), (0.55, "#a78bfa"), (1.0, "#f472b6")):
+    for at, colour in zip((0.0, 0.55, 1.0), SYSTEM_ICON, strict=True):
         gradient.setColorAt(at, QColor(colour))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(gradient)

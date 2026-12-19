@@ -520,6 +520,16 @@ A table row is traced whole, its cells as written.
 |---|---|---|
 | R6.2.2 | Large views (the album page, Now Playing) tint their background with the cover's dominant colour | test_the_cover_of_now_playing_an_album_and_a_folders_card_tint_what_is_behind_them, test_the_dominant_colour_is_the_hue_holding_most_colour_not_most_pixels, test_a_cover_of_greys_black_and_white_has_no_colour, test_a_tint_keeps_its_covers_hue, test_every_tint_keeps_the_faintest_text_readable_over_it, test_a_colour_is_picked_off_the_gui_thread_kept_in_the_cache_and_read_from_there, test_greys_are_kept_as_none_and_a_cover_not_shown_or_broken_as_nothing, tier 3: L02's and N01's screens looked at in the tour tinted by their covers' colours |
 
+## 6.2.3. The colour palettes
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R6.2.3 | The colours that are MusiKata's own come from the palette chosen in Settings | test_each_palette_the_settings_know_is_whole_and_the_default_is_ember, test_the_palette_is_ember_unless_the_shared_file_names_another_and_is_kept_valid, test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound, test_a_palette_chosen_is_given_to_the_theme_and_a_theme_chosen_leaves_it |
+| R6.2.3 | A palette sets, for each theme, the visualizations' gradient | test_each_palette_the_settings_know_is_whole_and_the_default_is_ember, test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound, test_a_palettes_genre_tiles_are_told_apart_and_their_words_read, test_the_icons_white_bars_show_on_every_palettes_and_the_systems_is_the_defaults, tier 3: each palette looked at in both themes over Now Playing and Genres and Albums |
+| R6.2.3 | The greys, the stars, the states' colours | test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound |
+| R6.2.3 | A palette chosen recolours the window at once | test_a_palettes_card_recolours_the_window_at_once_and_is_kept |
+| R6.2.3 | The icon the system shows | test_the_icons_white_bars_show_on_every_palettes_and_the_systems_is_the_defaults, tier 3: on each platform the taskbar's or the Dock's icon and the installer's are Ember's |
+
 ## 6.3. Sidebar
 
 | Item | Sentence starts | Shown by |
@@ -819,6 +829,7 @@ A table row is traced whole, its cells as written.
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R9.1 | The Genres view (G01-genres) shows each genre as a tile with its name, the number of songs and albums, and three of its covers, sorted by number of songs or by name | test_the_genres_view_has_a_tile_per_genre_by_songs_or_by_name, test_a_tile_is_a_genres_songs_albums_and_three_covers_of_its_albums_with_the_most_songs, test_the_indexs_tiles_count_a_song_towards_each_of_its_genres, test_a_tile_says_its_songs_and_albums_and_keeps_its_tint_wherever_it_is, test_a_search_leaves_the_genres_of_the_songs_it_finds, test_a_genres_model_shows_nothing_until_its_rows_come_and_keeps_its_tiles_read_again, test_the_genres_view_loads_with_its_banner_tiles_and_menu_and_no_qml_warning |
+| R9.1 | A tile is tinted in one of the palette's eight colours (R6.2.3), a genre's own wherever it is shown | test_a_palettes_genre_tiles_are_told_apart_and_their_words_read, test_a_tile_says_its_songs_and_albums_and_keeps_its_tint_wherever_it_is |
 | R9.1 | A double click on a tile, or Enter, opens the genre's albums and songs | test_a_click_selects_albums_artists_and_genres_and_a_double_click_opens_them, test_a_libraries_views_and_pages_open_what_a_double_click_opens, test_a_tile_opens_the_genres_page_of_its_albums_and_songs_and_back_returns, test_a_genre_gone_after_a_save_sends_its_page_back_to_genres, test_the_tour_opens_a_genres_page_by_its_name, test_a_genres_page_loads_and_its_menu_selects_its_songs_with_no_qml_warning |
 | R9.1 | The Albums view's chips (R2.6) filter by the most common genres | test_the_genre_chips_are_the_most_common_and_more_holds_the_rest, test_a_genre_chip_filters_albums_and_more_shows_the_genre_chosen_from_it |
 | R9.2 | Several genres per song | statement |
@@ -1007,7 +1018,7 @@ A table row is traced whole, its cells as written.
 | R13.7 | Playback: the output device (R7.7) | test_the_device_menu_offers_the_default_each_output_and_a_chosen_one_gone, test_shared_changes_reach_what_plays_and_shows_at_once, test_a_device_chosen_in_settings_takes_what_plays_at_once_from_the_same_sample |
 | R13.7 | Album, Track or Off (R7.5), and the pre-amp for songs without it | test_shared_changes_reach_what_plays_and_shows_at_once, test_a_rows_change_writes_its_field_in_its_file_or_says_why_it_cant |
 | R13.7 | Resume where I left off (on) (R1.8) | test_resume_off_starts_with_an_empty_queue_and_on_brings_it_back, test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_online |
-| R13.8 | Appearance: the theme (Match system, Dark, Light) (R6.2) | test_the_theme_is_dark_unless_light_is_chosen_or_the_system_says_light, test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system, test_every_group_loads_with_no_warning_and_its_text_in_its_boxes, test_shared_changes_reach_what_plays_and_shows_at_once, test_cymatic_sand_is_a_row_under_analyzer_speed_offering_the_three_its_gear_does, test_shared_changes_reach_what_plays_and_shows_at_once, test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand, tier 3: S05's screen looked at in the tour with Cymatic sand under Analyzer speed, tier 3: on each platform Settings' Appearance shows Cycle pattern and Cymatic cycle under Cymatic sand with Cycle pattern following the gear's check |
+| R13.8 | Appearance: the theme (Match system, Dark, Light) (R6.2) | test_the_colour_palette_is_a_row_of_cards_under_theme_ember_to_start, test_the_pickers_cards_are_the_palettes_in_order_each_with_its_gradient, test_a_cards_waveform_is_bars_the_played_ones_in_the_palettes_gradient, test_a_palettes_card_recolours_the_window_at_once_and_is_kept, test_the_theme_is_dark_unless_light_is_chosen_or_the_system_says_light, test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system, test_every_group_loads_with_no_warning_and_its_text_in_its_boxes, test_shared_changes_reach_what_plays_and_shows_at_once, test_cymatic_sand_is_a_row_under_analyzer_speed_offering_the_three_its_gear_does, test_shared_changes_reach_what_plays_and_shows_at_once, test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand, tier 3: S05's screen looked at in the tour with Cymatic sand under Analyzer speed, tier 3: on each platform Settings' Appearance shows Cycle pattern and Cymatic cycle under Cymatic sand with Cycle pattern following the gear's check |
 | R13.8 | Cymatic cycle, 10, 15, 30 or 60 seconds, 15 by default, set only here (R11.6.5) | test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand, test_cymatics_cycle_is_read_from_appearance_off_and_15_seconds_by_default, test_cymatics_cycle_pattern_is_checked_from_its_gear_and_kept, test_shared_changes_reach_what_plays_and_shows_at_once |
 | R13.8 | Tint views with the cover's colour (on) (R6.2.2) | test_shared_changes_reach_what_plays_and_shows_at_once |
 | R13.8 | Text size, 80 % to 200 % in a browser's steps, 80, 90, 100, 110, 125, 150, 175 and 200 % (R18.3) | test_text_sizes_row_offers_its_steps, test_text_size_works_now_reduce_motion_is_kept_for_later_and_onlines_rows_work, test_the_new_shared_values_broken_take_their_defaults, test_text_size_scales_the_whole_interface_of_both_windows_at_once |
@@ -1221,7 +1232,8 @@ A table row is traced whole, its cells as written.
 
 | Item | Sentence starts | Shown by |
 |---|---|---|
-| R18.4 | Text is at least 4.5:1 against what it is drawn on | later: #123 |
+| R18.4 | Text is at least 4.5:1 against what it is drawn on | test_what_is_read_in_a_palettes_colours_is_at_least_4_5_to_1, test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1, later: #123 |
+| R18.4 | Two marks on the accent are the exception | statement |
 | R18.4 | Nothing is told by colour alone | later: #123 |
 
 ## 18.5. Motion

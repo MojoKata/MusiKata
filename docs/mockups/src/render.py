@@ -39,10 +39,13 @@ from PySide6.QtGui import (  # noqa: E402
 OUT = Path(__file__).resolve().parents[1]
 # the .dmg's window (X06) is drawn by the build's own script, so the mockup shows what is built
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+# the colour palettes (R6.2.3) are the app's own
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 W, H, SCALE = 1280, 800, 2
 SANS, MONO = "Noto Sans", "Noto Sans Mono"
 
-# Design tokens, dark (R6.2). Light is derived later; dark is the design target.
+# Design tokens, dark (R6.2). Light is derived later; dark is the design target. The colours that are a
+# palette's are Neon's, the look before the palettes; the screens of EMBER are drawn in the default's
 C = {
     "bg": "#0e1014", "side": "#12151b", "surface": "#171a21", "raised": "#1e222b", "hover": "#252a35",
     "sel": "#2a2550", "border": "#232731", "borderStrong": "#323744", "text": "#eceef4", "muted": "#99a0b2",
@@ -52,7 +55,19 @@ C = {
     "progress": "#4ade80",
     "alarm": "#e5383b",  # the bold red "!" of the .dmg's help file (X06)
     "scrim": "#05060a", "primaryA": "#6d28d9", "primaryB": "#7c3aed",
+    "icon0": "#22d3ee", "icon1": "#a78bfa", "icon2": "#f472b6",  # MusiKata's icon
 }
+EMBER = ("G01", "S05", "X06")  # the palettes' picker and what #218 changed
+
+
+def wear(name):
+    """Every colour drawn from here on as the palette `name` has it in the dark theme (R6.2.3)."""
+    from musikata import palettes
+    own = palettes.of(name)
+    C.update({k: own["dark"][k] for k in palettes.TOKENS})
+    C.update({f"icon{i}": c for i, c in enumerate(own["icon"])})
+
+
 SIDE_W, BAR_H, PANEL_W, HEAD_H = 232, 88, 344, 64
 ICONS_W = 64  # the sidebar narrowed to its icons (R6.3)
 # Every grid the Finder way (#148): each kind its one tile size, as many columns as fit the view (its
@@ -612,7 +627,7 @@ def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False
     rect(p, 0, 0, SIDE_W, H - BAR_H, 0, "side")
     line(p, SIDE_W - 0.5, 0, SIDE_W - 0.5, H - BAR_H, "border")
     # logo: a soft gradient tile with a waveform glyph
-    rect(p, 18, 16, 30, 30, 9, grad(18, 16, 48, 46, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    rect(p, 18, 16, 30, 30, 9, grad(18, 16, 48, 46, [(0, "icon0"), (0.55, "icon1"), (1, "icon2")]))
     for i, hh in enumerate((6, 12, 17, 10, 14, 7)):
         rect(p, 23.5 + i * 3.6, 31 - hh / 2, 2, hh, 1, "#ffffff")
     text(p, 58, 19, "MusiKata", 16, "text", 700)
@@ -836,7 +851,7 @@ def button(p, x, y, label, kind="primary", ic=None, h=34, w=None, size=13):
     pw = tw(label, size, 600) + 32 + (22 if ic else 0)
     w = w or pw
     fill, fg, stroke = {
-        "primary": (grad(x, y, x + w, y + h, [(0, "#6d28d9"), (1, "#7c3aed")]), "#ffffff", None),
+        "primary": (grad(x, y, x + w, y + h, [(0, "primaryA"), (1, "primaryB")]), "#ffffff", None),
         "ghost": ("surface", "text", "borderStrong"),
         "quiet": (None, "accentHi", None),
         "danger": ("errSoft", "err", None),
@@ -2818,13 +2833,16 @@ def p01_playlist_drag(p):
     nowbar(p, seed=23, title="Northbound", artist="The Paper Lanterns — Northbound Static", pos=0.81)
 
 
-GENRES = [("Electronic", 214, 18, "accent"), ("Indie Rock", 187, 15, "cyan"), ("Jazz", 142, 13, "#f59e0b"),
-          ("Alternative", 133, 11, "pink"), ("Folk", 96, 9, "#84cc16"), ("Soul", 88, 8, "#fb923c"),
-          ("Ambient", 76, 7, "#38bdf8"), ("Synthwave", 64, 6, "#e879f9"), ("Post-Rock", 51, 5, "#94a3b8"),
-          ("Classical", 47, 4, "#fcd34d"), ("Pop", 39, 4, "#f472b6")]
+GENRES = [("Electronic", 214, 18), ("Indie Rock", 187, 15), ("Jazz", 142, 13),
+          ("Alternative", 133, 11), ("Folk", 96, 9), ("Soul", 88, 8),
+          ("Ambient", 76, 7), ("Synthwave", 64, 6), ("Post-Rock", 51, 5),
+          ("Classical", 47, 4), ("Pop", 39, 4)]
 
 
 def g01_genres(p):
+    """Genres (R9.1): its tiles in the palette's eight colours (R6.2.3), Ember's, one a genre."""
+    from musikata import palettes
+    tones = palettes.of("ember")["dark"]["tiles"]
     window(p)
     sidebar(p, "Genres")
     header(p, "Genres", "24 genres", sort="Songs")
@@ -2841,7 +2859,8 @@ def g01_genres(p):
     button(p, x0 + wt - 230, 89, "Not now", "quiet", w=100)
     # genre tiles
     cols, gw, gh, across, down = grid(W - SIDE_W, "genres")   # the room left at the row's end (#148)
-    for i, (g, n, a, c) in enumerate(GENRES):
+    for i, (g, n, a) in enumerate(GENRES):
+        c = tones[i % len(tones)]
         r, k = divmod(i, cols)
         x = x0 + k * across
         y = 158 + r * down
@@ -2850,7 +2869,7 @@ def g01_genres(p):
         rect(p, x, y, gw, gh, 14, grad(x, y, x + gw, y + gh, [(0, col(c, 0.30)), (1, col(c, 0.06))]),
              col(c, 0.35) if i != 0 else "accent", 1.0 if i else 1.6)
         text(p, x + 18, y + 16, g, 17, "text", 700, w=gw - 80)
-        text(p, x + 18, y + 44, f"{n} songs · {a} albums", 12, "muted", w=gw - 36)
+        text(p, x + 18, y + 44, f"{n} songs · {a} albums", 12, "#c9cdd8", w=gw - 36)
         # three overlapping covers
         for j in range(3):
             art(p, x + 18 + j * 22, y + gh - 38, 26, (i * 7 + j * 13) % 97 + 5, 5)
@@ -5154,12 +5173,11 @@ def s01_settings(p):
 
 
 def s05_settings_appearance(p):
-    """Settings › Appearance (R13.8) with #155's two switches above Reduce motion (#156's walk thru),
-    the motion row Smooth scrolling sits beside: Smooth scrolling (item 2) and Open on double-click
-    (item 3), both on as they start; the pointer on Open on double-click's switch, its tooltip saying
-    what off does; Cymatic sand (R11.6.3, #172) under Analyzer speed, Medium as it starts, then
-    Cycle pattern, off, and Cymatic cycle, 15 s, as they start (R11.6.5, #174).
+    """Settings › Appearance (R13.8) in Ember, the palette chosen: under Theme the colour palettes
+    (R6.2.3, #218), a card each with a small waveform in its colours, the chosen one outlined and
+    ticked, the pointer on Sunset's; then the rows as built, those past the dialog's foot scrolled to.
     The group's rows are preferences.py's; the group's pill says which file they are in (R13.9)."""
+    from musikata import palettes
     l01_albums(p)
     w, h = 900, 784
     x, y = dialog(p, w, h, "Settings")
@@ -5169,12 +5187,10 @@ def s05_settings_appearance(p):
     tx = text(p, cx, y + 70, "Appearance", 17, "text", 700)
     chip(p, cx + tx + 12, y + 73, "Shared", "muted", "raised", 22)   # the file its rows are in (R13.9)
 
-    def row(yy, head, sub, ctl, ctl_w, later=False, new=False):
+    def row(yy, head, sub, ctl, ctl_w, later=False):
         hw = text(p, cx, yy, head, 13.5, "text", 600, w=cw - ctl_w - 24)
         if later:   # its effect comes in a later version
             chip(p, cx + hw + 10, yy + 1, "Later", "muted", "raised", 20, size=10.5)
-        if new:   # #155's, marked for the mockup only
-            rect(p, cx - 14, yy + 6, 6, 6, 3, "accent")
         sh = para(p, cx, yy + 22, cw - ctl_w - 24, sub, 12, "muted")   # wrapped where long, as built
         rh = max(54, 22 + sh + 12)
         ctl(yy + (rh - 54) / 2)
@@ -5207,9 +5223,37 @@ def s05_settings_appearance(p):
     cycles = ["10 s", "15 s", "30 s", "60 s"]   # Cymatic cycle (R11.6.5)
     sizes = ["80 %", "90 %", "100 %", "110 %", "125 %", "150 %", "175 %", "200 %"]   # TEXT_STEPS
     motion = ["Match system", "On", "Off"]
+
+    def cards(yy):
+        """The palettes, six to a row under the row's words; returns where the pointer is."""
+        text(p, cx, yy, "Colour palette", 13.5, "text", 600)
+        text(p, cx, yy + 22, "The visualizations, progress, buttons and selection.", 12, "muted")
+        gap, high = 10, 70
+        wide = (cw - 5 * gap) / 6
+        at = None
+        for i, card in enumerate(palettes.cards()):
+            x1, y1 = cx + (i % 6) * (wide + gap), yy + 48 + (i // 6) * (high + gap)
+            on, under = card["value"] == "ember", card["value"] == "sunset"
+            rect(p, x1, y1, wide, high, 10, "hover" if under else "input",
+                 "accent" if on else "borderStrong" if under else "border", 1.8 if on else 1)
+            own = {k: C[k] for k in ("cyan", "accent", "pink")}
+            C.update({k: palettes.of(card["value"])["dark"][k] for k in own})
+            waveform(p, x1 + 12, y1 + 8, wide - 24, 30, 0.75, seed=11)
+            C.update(own)
+            text(p, x1 + 12, y1 + 44, card["label"], 12, "text" if on or under else "muted", 600, h=18)
+            if on:
+                icon(p, "check", x1 + wide - 16, y1 + 53, 12, "accentHi", 2)
+            if under:
+                at = x1 + wide * 0.62, y1 + 34
+        line(p, cx, yy + 212, cx + cw, yy + 212, "border")
+        return at
+
+    p.save()
+    p.setClipRect(QRectF(x, y + 60, w, h - 62))
     yy = y + 110
     _h = row(yy, "Theme", "Match system follows the system's light or dark.", lambda v: seg(v, themes, 1),
              seg_w(themes)); yy += _h
+    at = cards(yy); yy += 220
     _h = row(yy, "Analyzer bands", "How many bands the 3D analyzer draws, from 32 Hz to 16 kHz.",
              lambda v: seg(v, bands, 1), seg_w(bands)); yy += _h
     _h = row(yy, "Analyzer speed", "How fast the analyzer's landscape moves back.", lambda v: seg(v, speeds, 1),
@@ -5223,18 +5267,14 @@ def s05_settings_appearance(p):
     _h = row(yy, "Tint views with the cover's colour",
              "An album's page, Now Playing and Folders' cards take their cover's colour.", switch, 36); yy += _h
     _h = row(yy, "Text size", "Scales the whole window.", lambda v: seg(v, sizes, 2), seg_w(sizes)); yy += _h
-    _h = row(yy, "Smooth scrolling", "Glide when the wheel scrolls; faster when it turns quickly", switch, 36,
-             new=True); yy += _h
-    tip_y = yy
+    _h = row(yy, "Smooth scrolling", "Glide when the wheel scrolls; faster when it turns quickly", switch, 36); yy += _h
     _h = row(yy, "Open on double-click", "A click selects a folder, album, artist or genre; a double click opens it",
-             switch, 36, new=True); yy += _h
+             switch, 36); yy += _h
     _h = row(yy, "Reduce motion", "Views change without sliding or fading, and the moving visualizations stand still.",
              lambda v: seg(v, motion, 0), seg_w(motion), later=True); yy += _h
-    # the pointer on Open on double-click's switch: what off does
-    sx, sy = cx + cw - 18, tip_y + 22
-    words = "Off: a click opens a folder, album, artist or genre"
-    tooltip(p, sx - tw(words, 12) - 4, sy + 18, words)
-    pointer(p, sx + 4, sy + 4)
+    p.restore()
+    rect(p, x + w - 12, y + 70, 4, 480, 2, "borderStrong")
+    pointer(p, *at)
 
 
 def general_rows(p, cx, cw, yy, first=False):
@@ -5369,7 +5409,7 @@ def t03_organize(p):
 def dmg_app_icon(p, x, y, s):
     """MusiKata's icon at size s, as X05-about draws it at 64."""
     k = s / 64
-    rect(p, x, y, s, s, 18 * k, grad(x, y, x, y + s, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    rect(p, x, y, s, s, 18 * k, grad(x, y, x, y + s, [(0, "icon0"), (0.55, "icon1"), (1, "icon2")]))
     for i, hh in enumerate((13, 26, 37, 20, 30, 15)):
         rect(p, x + (9 + i * 8) * k, y + (32 - hh / 2) * k, 4 * k, hh * k, 2 * k, "#ffffff")
 
@@ -7057,7 +7097,12 @@ def render(name, fn):
     rgb = Image.open(io.BytesIO(bytes(buf.data()))).convert("RGB")
     # 256 colours: the design tokens exactly, so a thin line of one (the green progress line) keeps its
     # colour, and the rest of the palette chosen from the picture
-    tokens = sorted({QColor(v).getRgb()[:3] for v in [*C.values(), *CCOL.values(), "#c9cdd8", "#ffffff", "#0b0d11"]})
+    tokens = {QColor(v).getRgb()[:3] for v in [*C.values(), *CCOL.values(), "#c9cdd8", "#ffffff", "#0b0d11"]}
+    if name.startswith("S05"):   # the palettes' cards: each one's gradient in eight steps
+        from musikata import palettes
+        for card in palettes.cards():
+            tokens.update(QColor(v).getRgb()[:3] for v in card["dark"][::2])
+    tokens = sorted(tokens)
     chosen = rgb.quantize(256 - len(tokens)).getpalette()[:3 * (256 - len(tokens))]
     palette = Image.new("P", (1, 1))
     palette.putpalette(chosen + [v for t in tokens for v in t])
@@ -7066,9 +7111,13 @@ def render(name, fn):
 
 def main(filters):
     QGuiApplication(sys.argv[:1])
+    neon = dict(C)
     for name, fn in SCREENS.items():
         if not filters or any(f in name for f in filters):
+            if name.startswith(EMBER):
+                wear("ember")
             render(name, fn)
+            C.update(neon)
             print(name)
 
 

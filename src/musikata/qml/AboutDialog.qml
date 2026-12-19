@@ -66,9 +66,9 @@ Item {
             height: 64
             radius: 18
             gradient: Gradient {
-                GradientStop { position: 0; color: Theme.cyan }
-                GradientStop { position: 0.55; color: Theme.accent }
-                GradientStop { position: 1; color: Theme.pink }
+                GradientStop { position: 0; color: Theme.icon[0] }
+                GradientStop { position: 0.55; color: Theme.icon[1] }
+                GradientStop { position: 1; color: Theme.icon[2] }
             }
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("MusiKata's icon")

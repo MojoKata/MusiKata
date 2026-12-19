@@ -1,7 +1,8 @@
 # R9. Genres
 
 R9.1. **The Genres view** (`G01-genres`) shows each genre as a tile with its name, the number of
-songs and albums, and three of its covers, sorted by number of songs or by name. A double click on a
+songs and albums, and three of its covers, sorted by number of songs or by name. A tile is tinted in one of the
+palette's eight colours (R6.2.3), a genre's own wherever it is shown. A double click on a
 tile, or Enter, opens the genre's albums and songs, as R6.12.2 says. The Albums view's chips (R2.6)
 filter by the most common genres.
 

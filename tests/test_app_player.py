@@ -29,7 +29,7 @@ from PySide6.QtTest import QTest
 from shiboken6 import Shiboken
 from waits import WAIT
 
-from musikata import app, bridges, models, player
+from musikata import app, bridges, models, palettes, player
 from musikata_core import nowplaying, settings
 from musikata_core.audio import gain, stream
 from musikata_core.audio.decode import DecodeError
@@ -864,7 +864,10 @@ def test_double_clicking_a_song_plays_it_and_marks_its_row(tmp_path, qtbot, null
         assert tone.opened == [os.path.join(str(root), "b.flac")]
         songs = shell.library.songs
         assert [songs.data(songs.index(i), models.PLAYING) for i in (0, 1)] == [False, True]
-        qtbot.waitUntil(lambda: title_colour("b.flac") == "#c4b5fd", timeout=WAIT)  # accentHi
+        qtbot.waitUntil(
+            lambda: title_colour("b.flac") == palettes.of(settings.PALETTE)["dark"]["accentHi"],
+            timeout=WAIT,
+        )  # accentHi
         assert title_colour("a.flac") == "#eceef4"  # text
     finally:
         shell.close()

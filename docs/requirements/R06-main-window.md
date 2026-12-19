@@ -7,7 +7,8 @@ runs the full width along the bottom.
 R6.2. **The look.** The goal is a sleek, simple, modern interface: generous spacing, soft
 rounded cards, the album art as the main colour, clear typography and few lines. Dark is the
 design target and the default; light and "Match system" are in ⋮ › Theme. Both themes use the
-design tokens in `Theme.qml`, whose dark values are:
+design tokens in `Theme.qml`, whose dark values are (the accent's, the gradient's and `progress` in
+Ember, the default of R6.2.3's palettes):
 
 | Token | Dark | Use |
 |---|---|---|
@@ -16,18 +17,29 @@ design tokens in `Theme.qml`, whose dark values are:
 | `surface` / `raised` | `#171a21` / `#1e222b` | Cards, menus |
 | `border` / `borderStrong` | `#232731` / `#323744` | Lines |
 | `text` / `muted` / `faint` | `#eceef4` / `#99a0b2` / `#838a9d` | Text, each at least 4.5:1 on `bg`, `side`, `surface` and `raised` (R18.4) |
-| `accent` / `accentSoft` | `#a78bfa` / `#2b2450` | Selection |
-| `primary` | `#6d28d9` to `#7c3aed` | Primary buttons, a gradient under white text (5.7:1 or more) |
-| `cyan`, `pink` | `#22d3ee`, `#f472b6` | The visualizations' gradient (R11) |
+| `accent` / `accentSoft` | `#fb8a45` / `#4b2003` | Selection |
+| `primary` | `#904101` to `#a54c04` | Primary buttons, a gradient under white text (4.5:1 or more in every palette) |
+| `cyan`, `pink` | `#ffd84d`, `#e23d4f` | The visualizations' gradient (R11), `accent` its middle: the tokens have Neon's names in every palette |
 | `ok`, `warn`, `err` | `#34d399`, `#fbbf24`, `#fb7185` | States |
 | `star` | `#fbbf24` | Ratings |
-| `progress` | `#4ade80` | The progress line on Now Playing's cover (R11.4.3) |
+| `progress` | `#ffc53d` | The progress line on Now Playing's cover (R11.4.3) |
 
 R6.2.1. **Design point.** The window is designed for a 1920 × 1080 screen with MusiKata maximized
 on it; the mockups are drawn at 1280 × 800, the smallest size the layout is checked at.
 
 R6.2.2. Large views (the album page, Now Playing) tint their background with the cover's
 dominant colour.
+
+R6.2.3. **The colour palettes.** The colours that are MusiKata's own come from the palette chosen in
+Settings › Appearance (R13.8), one of twelve, Ember (yellow, orange, red) by default, then Neon
+(cyan, violet, pink), Ocean, Cobalt, Twilight, Amethyst, Aurora, Forest, Volt, Brass, Sunset and
+Mono. A palette sets, for
+each theme, the visualizations' gradient, the progress, the accent (selection, switches, ticks,
+links, the focus rings and the primary buttons) and the Genres tiles' eight colours (R9.1), and the
+colours of MusiKata's icon in its window, the same in both themes. The greys, the stars, the states'
+colours (`ok`, `warn`, `err`), the covers' tints (R6.2.2) and each computer's colour in Sync (R20.12)
+are the same in every palette. A palette chosen recolours the window at once. The icon the system
+shows (the taskbar, the Dock, the installers, the tray) is Ember's, whichever palette is chosen.
 
 R6.3. **Sidebar.** The app's icon and name; **Library**: Albums, Artists, Songs, Genres, Folders
 and Needs attention with its count (R2.8); **Playlists** with **+** (R8.3) and each playlist
