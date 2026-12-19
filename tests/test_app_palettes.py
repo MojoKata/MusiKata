@@ -145,6 +145,17 @@ def test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1(name, theme):
     assert min(contrast(own["primaryInk"], own[k]) for k in ("primaryA", "primaryB")) >= 3
 
 
+def test_every_button_on_the_primary_colours_has_their_words_colour():
+    """R18.4: the equalizer's own had the text's near black on them in the light theme."""
+    for name in ("Btn.qml", "EqualizerPanel.qml"):
+        button = re.search(
+            r"Row \{(?:(?!Row \{).)*?(?:btn|button)\.label.*?\n    \}", tree.qml(name), re.S
+        )
+        assert button is not None, name
+        inks = re.findall(r"color: .*", button[0])
+        assert len(inks) == 2 and all("primary ? Theme.primaryInk" in i for i in inks), name
+
+
 @EVERY
 def test_a_palettes_gradient_and_progress_are_at_least_2_to_1_on_the_window(name, theme):
     """R18.4: the gradient's middle is the accent, held to 3:1 above."""

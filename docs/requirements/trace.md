@@ -1234,7 +1234,7 @@ A table row is traced whole, its cells as written.
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R18.4 | Text is at least 4.5:1 against what it is drawn on | test_the_texts_on_a_palettes_selection_are_at_least_4_5_to_1, test_a_palettes_genre_tiles_are_told_apart_and_their_words_read, later: #123 |
-| R18.4 | What is drawn in a palette's own colours is held to less | test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1, test_a_palettes_gradient_and_progress_are_at_least_2_to_1_on_the_window |
+| R18.4 | What is drawn in a palette's own colours is held to less | test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1, test_every_button_on_the_primary_colours_has_their_words_colour, test_a_palettes_gradient_and_progress_are_at_least_2_to_1_on_the_window |
 | R18.4 | Two marks on the accent are the exception | test_the_marks_on_a_palettes_accent_show |
 | R18.4 | Nothing is told by colour alone | later: #123 |
 
