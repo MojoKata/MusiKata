@@ -1336,6 +1336,8 @@ def preferences_of(
     }))  # fmt: skip
     library.writableChanged.connect(lambda: prefs.set_locked(locked()))  # a refused save (R4.9)
     QGuiApplication.styleHints().colorSchemeChanged.connect(prefs.systemChanged)
+    tints.set_dark(bool(prefs.property("dark")))  # the theme's own tints (R6.2.2)
+    prefs.darkChanged.connect(lambda: tints.set_dark(bool(prefs.property("dark"))))
     return prefs
 
 

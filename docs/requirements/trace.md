@@ -519,6 +519,7 @@ A table row is traced whole, its cells as written.
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R6.2.2 | Large views (the album page, Now Playing) tint their background with the cover's dominant color | test_the_cover_of_now_playing_an_album_and_a_folders_card_tint_what_is_behind_them, test_the_dominant_color_is_the_hue_holding_most_color_not_most_pixels, test_a_cover_of_grays_black_and_white_has_no_color, test_a_tint_keeps_its_covers_hue, test_every_tint_keeps_the_faintest_text_readable_over_it, test_a_color_is_picked_off_the_gui_thread_kept_in_the_cache_and_read_from_there, test_grays_are_kept_as_none_and_a_cover_not_shown_or_broken_as_nothing, tier 3: L02's and N01's screens looked at in the tour tinted by their covers' colors |
+| R6.2.2 | The tint is dark in the dark theme and pale in the light one | test_an_album_pages_header_is_readable_over_its_tint_in_both_themes, test_every_tint_keeps_the_faintest_text_readable_over_it, test_every_light_tint_keeps_the_light_themes_text_readable_over_it, test_a_light_tint_keeps_its_covers_hue_and_none_stays_none, test_the_light_theme_takes_the_light_tint_at_once_and_the_cache_keeps_the_dark_one |
 
 ## 6.2.3. The color palettes
 
