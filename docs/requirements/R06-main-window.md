@@ -28,7 +28,8 @@ R6.2.1. **Design point.** The window is designed for a 1920 × 1080 screen with 
 on it; the mockups are drawn at 1280 × 800, the smallest size the layout is checked at.
 
 R6.2.2. Large views (the album page, Now Playing) tint their background with the cover's
-dominant color.
+dominant color. The tint is dark in the dark theme and pale in the light one, so that the text over
+it reads in both (R18.4).
 
 R6.2.3. **The color palettes.** The colors that are MusiKata's own come from the palette chosen in
 Settings › Appearance (R13.8), one of seventeen, Ember (yellow, orange, red) by default, then Neon

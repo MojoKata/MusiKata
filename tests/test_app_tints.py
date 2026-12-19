@@ -1,6 +1,7 @@
 """The cover's color (src/musikata/tints.py; R6.2.2): the dominant color of a cover's thumbnail,
-the tint a view draws from it, dark enough for every text over it, picked off the GUI thread and
-kept beside the thumbnail in the cover cache, which the cache's trim takes with it.
+the tint a view draws from it, dark enough in the dark theme and pale enough in the light one for
+every text over it, picked off the GUI thread and kept beside the thumbnail in
+the cover cache, which the cache's trim takes with it.
 
 Why: an album's page, Now Playing and Folders' Cards take their color from it; a tint picked from
 the wrong pixels shows another album's mood, one too light makes the text over it unreadable
@@ -19,6 +20,7 @@ from waits import WAIT
 from musikata import covers, tints
 
 MUTED = (0x99 / 255, 0xA0 / 255, 0xB2 / 255)  # Theme.muted, the faintest text over a tint
+LIGHT_FAINT = (0x5C / 255, 0x63 / 255, 0x73 / 255)  # the light theme's Theme.faint, its lightest
 
 
 def image(*bands):
@@ -113,6 +115,23 @@ def test_a_tint_keeps_its_covers_hue():
     assert abs(tint.hsvHueF() - QColor("#2255cc").hsvHueF()) < 0.02 and tint.hsvSaturationF() > 0.5
 
 
+@given(st.tuples(*[st.integers(0, 255)] * 3))
+def test_every_light_tint_keeps_the_light_themes_text_readable_over_it(color):
+    """R18.4: the light theme's faintest text at 4.5:1 or more over any tint of it, and so over
+    any mix of the tint with the white or the window's near white it is drawn on."""
+    tint = tints.light_of(tints.tint_of(color))
+    assert len(tint) == 7 and tint.startswith("#")
+    assert contrast(LIGHT_FAINT, rgb_of(tint)) >= 4.5
+
+
+def test_a_light_tint_keeps_its_covers_hue_and_none_stays_none():
+    for cover in ("#2255cc", "#cc2222", "#22aa44", "#ddcc22"):
+        tint = QColor(tints.light_of(tints.tint_of(tuple(QColor(cover).getRgb()[:3]))))
+        assert abs(tint.hsvHueF() - QColor(cover).hsvHueF()) < 0.02, cover
+        assert tint.hsvSaturationF() > 0.1, cover  # a color still, not a gray
+    assert tints.light_of("") == ""
+
+
 def test_a_covers_color_is_named_for_its_thumbnail_or_its_mosaic():
     assert tints.name_of("image://covers/" + "a" * 32) == "a" * 32
     mosaic = "image://covers/mosaic/" + "+".join(["b" * 32, "c" * 32])
@@ -178,6 +197,26 @@ def test_a_color_is_picked_off_the_gui_thread_kept_in_the_cache_and_read_from_th
     qtbot.waitUntil(lambda: again.of(url(BLUE)) == tint, timeout=WAIT)
     assert pictures.asked == [(BLUE, tints.SIDE)]  # kept: not picked again
     assert not again.busy
+
+
+def test_the_light_theme_takes_the_light_tint_at_once_and_the_cache_keeps_the_dark_one(made, qtbot):
+    """R6.2.2: a theme changed has every view that asked ask again, with nothing picked anew."""
+    make, pictures, cache = made
+    t = make()
+    t.of(url(BLUE))
+    qtbot.waitUntil(lambda: t.of(url(BLUE)) != "", timeout=WAIT)
+    dark = t.of(url(BLUE))
+    with qtbot.waitSignal(t.changed, timeout=WAIT):
+        t.set_dark(False)
+    assert t.of(url(BLUE)) == tints.light_of(dark) != dark
+    assert (cache / (BLUE + "-colour")).read_text().strip() == dark
+    with qtbot.assertNotEmitted(t.changed):
+        t.set_dark(False)
+    t.set_dark(True)
+    assert t.of(url(BLUE)) == dark and len(pictures.asked) == 1
+    t.set_on(False)
+    t.set_dark(False)
+    assert t.of(url(BLUE)) == ""  # tinting off (R13.8): off in either theme
 
 
 def test_grays_are_kept_as_none_and_a_cover_not_shown_or_broken_as_nothing(made, qtbot, caplog):

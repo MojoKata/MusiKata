@@ -1144,6 +1144,29 @@ def test_the_cover_of_now_playing_an_album_and_a_folders_card_tint_what_is_behin
 
 
 @pytest.mark.slow
+def test_an_album_pages_header_is_readable_over_its_tint_in_both_themes(shell, qtbot):
+    """R6.2.2, R18.4: behind Back's name and the songs' count, at the page's top, where the tint is
+    strongest: in the light theme it was the dark theme's, and they all but vanished."""
+    prefs = shell.prefs
+    shell.window.resize(1280, 800)
+    for theme in ("dark", "light"):
+        prefs.setTheme(theme)
+        shell.library.go({"view": "album", "album": "Glass Harbor"})
+        settle(shell, qtbot)
+        tint = find(shell, "albumTint")
+        qtbot.waitUntil(lambda t=tint: t.isVisible(), timeout=WAIT)
+        settle(shell, qtbot)
+        at = tint.mapToScene(QPointF(tint.width() / 2, 4)).toPoint()  # above the header's words
+        behind = shell.window.grabWindow().pixelColor(at)
+        levels = sorted(
+            tints.luminance((c.redF(), c.greenF(), c.blueF())) + 0.05
+            for c in (behind, QColor("#99a0b2" if theme == "dark" else "#545b6b"))  # Theme.muted
+        )
+        assert levels[1] / levels[0] >= 4.5, (theme, behind.name())
+        assert behind.hsvSaturationF() > 0.05, (theme, behind.name())  # tinted, all the same
+
+
+@pytest.mark.slow
 def test_a_double_click_on_now_playing_plays_nothing_in_the_view_behind_it(shell, qtbot):
     """#163, R6.12.2: Now Playing covers the view it was opened from, and a double click on its
     empty space played the song row under it."""

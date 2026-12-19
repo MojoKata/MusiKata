@@ -8,12 +8,13 @@ better over its bottom strip, for the spectrum's bars over the cover of what's p
 The color is picked from the cover's thumbnail (covers.py) on a thread of its own ("tints"), never
 the GUI thread: the thumbnail read from the cache or made (`Covers.image`, as QML's image threads
 make it), its pixels converted and read as an array, and the dominant color worked out by plain
-NumPy (`dominant`, `tint_of`). It is kept with the thumbnail in the cover cache, as
-`<thumbnail>-colour` (covers.CACHED, so the cache's trim takes it with its thumbnail), and so is
-worked out once a cover; its shade is kept the same way, as `<thumbnail>-shade`. What QML asks for
-(`of`, `shade`) is answered at once from memory or with "" (no
-tint yet); the thread's answer comes back by a queued signal, and `revision` moves so the bindings
-that asked read again.
+NumPy (`dominant`, `tint_of`). In the light theme the tint is a pale one of the same hue
+(`light_of`, `set_dark`), under its dark text. The dark theme's is kept with the thumbnail in the
+cover cache, as `<thumbnail>-colour` (covers.CACHED, so the cache's trim takes it with its
+thumbnail), and so is worked out once a cover; its shade is kept the same way, as
+`<thumbnail>-shade`. What QML asks for (`of`, `shade`) is answered at once from memory or with ""
+(no tint yet); the thread's answer comes back by a queued signal, and `revision` moves so the
+bindings that asked read again.
 
 QImage's conversion keeps the GIL while Qt works, a millisecond for a thumbnail, and takes no lock
 a thread waiting on the GIL can hold once Qt's image threads are there (covers.start_image_threads,
@@ -49,6 +50,9 @@ SUFFIX = "-colour"
 SHADE_SUFFIX = "-shade"  # a shade's
 NONE = "none"  # kept for a cover with no color to speak of (grays): no tint
 TINT_LUMINANCE = 0.035  # the lightest a tint may be: muted text (#99a0b2) at 4.5:1 over it
+# the darkest a light tint may be: the light theme's faint text (#5c6373) at 4.5:1 over it
+LIGHT_LUMINANCE = 0.74
+LIGHT_VALUE = 0.97  # how bright a light tint is (HSV's value): under 1, at which a hue glares
 STRIP = 0.3  # the cover's bottom share its spectrum's bars stand over (R2.6.1)
 # the luminance over which black contrasts more than white (WCAG's ratio: (1 + 0.05) / (L + 0.05)
 # against (L + 0.05) / 0.05)
@@ -143,6 +147,21 @@ def tint_of(color: Rgb | None) -> str:
     return "#{:02x}{:02x}{:02x}".format(*(int(round(c * 255)) for c in rgb))
 
 
+def light_of(tint: str) -> str:
+    """The light theme's tint from the dark theme's (`tint_of`): its hue, soft, and pale enough
+    (its luminance at least LIGHT_LUMINANCE) that the light theme's faint text keeps 4.5:1 over it
+    (R18.4), whatever the hue; "" for none."""
+    if not tint:
+        return ""
+    h, s, _ = colorsys.rgb_to_hsv(*(int(tint[i : i + 2], 16) / 255 for i in (1, 3, 5)))
+    s = min(s, 0.26)
+    rgb = colorsys.hsv_to_rgb(h, s, LIGHT_VALUE)
+    while luminance(rgb) < LIGHT_LUMINANCE:
+        s *= 0.92
+        rgb = colorsys.hsv_to_rgb(h, s, LIGHT_VALUE)
+    return "#{:02x}{:02x}{:02x}".format(*(int(round(c * 255)) for c in rgb))
+
+
 def name_of(url: str) -> str | None:
     """The name a cover's color is kept under, from the address QML shows it from: its
     thumbnail's, or a mosaic's (covers.mosaic_name); None for no cover."""
@@ -168,7 +187,8 @@ class Tints(QObject):
     def __init__(self, image: Picture, cache: str, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._image, self._cache = image, cache
-        self._known: dict[str, tuple[str, str]] = {}  # by address: its tint ("" none), shade
+        # by address: its tint in the dark theme and in the light ("" for none), and its shade
+        self._known: dict[str, tuple[str, str, str]] = {}
         self._asked: set[str] = set()
         self._jobs: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._thread: threading.Thread | None = None
@@ -179,16 +199,17 @@ class Tints(QObject):
         self._lock = threading.Lock()
         self._revision = 0
         self.on = True  # Tint views with the cover's color (R6.2.2, R13.8)
+        self._dark = True  # the theme shown (R6.2), whose tint `of` gives
         self._found.connect(self._on_found)
 
     @Slot(str, result=str)
     def of(self, url: str) -> str:
-        """The tint of the cover at `url` (image://covers/…): known, or "" while it is picked
-        (`changed` says when it comes) or for none, or with tinting off (R13.8)."""
+        """The tint of the cover at `url` (image://covers/…) in the theme shown: known, or "" while
+        it is picked (`changed` says when it comes) or for none, or with tinting off (R13.8)."""
         if not self.on:
             return ""
         if url in self._known:
-            return self._known[url][0]
+            return self._known[url][0 if self._dark else 1]
         self._ask(url)
         return ""
 
@@ -198,7 +219,7 @@ class Tints(QObject):
         (image://covers/…, R2.6.1): known, or "" while it is picked (`changed` says when it comes)
         or for no cover. Tinting off (R13.8) doesn't turn it off."""
         if url in self._known:
-            return self._known[url][1]
+            return self._known[url][2]
         self._ask(url)
         return ""
 
@@ -219,6 +240,13 @@ class Tints(QObject):
         reads again at once."""
         if on != self.on:
             self.on = on
+            self._revision += 1
+            self.changed.emit()
+
+    def set_dark(self, dark: bool) -> None:
+        """The theme shown (R6.2), dark or light: every binding that asked reads its tint again."""
+        if dark != self._dark:
+            self._dark = dark
             self._revision += 1
             self.changed.emit()
 
@@ -284,7 +312,7 @@ class Tints(QObject):
 
     @Slot(str, str, str)
     def _on_found(self, url: str, tint: str, shade: str) -> None:
-        self._known[url] = (tint, shade)
+        self._known[url] = (tint, light_of(tint), shade)
         if tint or shade:
             self._revision += 1
             self.changed.emit()
