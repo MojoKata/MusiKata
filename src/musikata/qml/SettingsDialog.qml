@@ -47,7 +47,7 @@ Item {
         ToolTip.text: sw.tip
         ToolTip.delay: 400
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sw.toggled(!sw.on) }  // its own, never the rows' Flickable's
-        Rectangle { x: sw.on ? 20 : 3; y: 3; width: 16; height: 16; radius: 8; color: Theme.knob }
+        Rectangle { x: sw.on ? 20 : 3; y: 3; width: 16; height: 16; radius: 8; color: sw.on ? Theme.knobOn : Theme.knob }
     }
 
     component Button: Rectangle {  // a row's button (S01's Edit list…)
@@ -567,7 +567,7 @@ Item {
                             Grid {  // the colour palettes, a card each (R6.2.3)
                                 id: cards
                                 visible: row.modelData.kind === "palette"
-                                columns: width >= 600 ? 6 : width >= 400 ? 4 : 3  // the rows full
+                                columns: width >= 600 ? 6 : width >= 400 ? 4 : 3
                                 spacing: 10
                                 width: listBox.width
                                 function chosenCard() {

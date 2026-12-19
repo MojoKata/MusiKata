@@ -54,7 +54,7 @@ C = {
     "warnSoft": "#3a2e12", "err": "#fb7185", "errSoft": "#3d1a22", "star": "#fbbf24", "input": "#0f1217",
     "progress": "#4ade80",
     "alarm": "#e5383b",  # the bold red "!" of the .dmg's help file (X06)
-    "scrim": "#05060a", "primaryA": "#6d28d9", "primaryB": "#7c3aed",
+    "scrim": "#05060a", "primaryA": "#6d28d9", "primaryB": "#7c3aed", "primaryInk": "#ffffff",
     "icon0": "#22d3ee", "icon1": "#a78bfa", "icon2": "#f472b6",  # MusiKata's icon
 }
 EMBER = ("G01", "S05", "X06")  # the palettes' picker and what #218 changed
@@ -851,7 +851,7 @@ def button(p, x, y, label, kind="primary", ic=None, h=34, w=None, size=13):
     pw = tw(label, size, 600) + 32 + (22 if ic else 0)
     w = w or pw
     fill, fg, stroke = {
-        "primary": (grad(x, y, x + w, y + h, [(0, "primaryA"), (1, "primaryB")]), "#ffffff", None),
+        "primary": (grad(x, y, x + w, y + h, [(0, "primaryA"), (1, "primaryB")]), "primaryInk", None),
         "ghost": ("surface", "text", "borderStrong"),
         "quiet": (None, "accentHi", None),
         "danger": ("errSoft", "err", None),
@@ -5225,7 +5225,8 @@ def s05_settings_appearance(p):
     motion = ["Match system", "On", "Off"]
 
     def cards(yy):
-        """The palettes, six to a row under the row's words; returns where the pointer is."""
+        """The palettes, six to a row under the row's words; returns where the pointer is, and
+        where they end."""
         text(p, cx, yy, "Colour palette", 13.5, "text", 600)
         text(p, cx, yy + 22, "The visualizations, progress, buttons and selection.", 12, "muted")
         gap, high = 10, 70
@@ -5245,15 +5246,16 @@ def s05_settings_appearance(p):
                 icon(p, "check", x1 + wide - 16, y1 + 53, 12, "accentHi", 2)
             if under:
                 at = x1 + wide * 0.62, y1 + 34
-        line(p, cx, yy + 212, cx + cw, yy + 212, "border")
-        return at
+        foot = yy + 52 + (i // 6 + 1) * (high + gap)
+        line(p, cx, foot, cx + cw, foot, "border")
+        return at, foot + 8
 
     p.save()
     p.setClipRect(QRectF(x, y + 60, w, h - 62))
     yy = y + 110
     _h = row(yy, "Theme", "Match system follows the system's light or dark.", lambda v: seg(v, themes, 1),
              seg_w(themes)); yy += _h
-    at = cards(yy); yy += 220
+    at, yy = cards(yy)
     _h = row(yy, "Analyzer bands", "How many bands the 3D analyzer draws, from 32 Hz to 16 kHz.",
              lambda v: seg(v, bands, 1), seg_w(bands)); yy += _h
     _h = row(yy, "Analyzer speed", "How fast the analyzer's landscape moves back.", lambda v: seg(v, speeds, 1),

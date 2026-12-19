@@ -1157,7 +1157,7 @@ def test_clean_ups_red_holds_white_words_at_r18_4s_contrast():
     assert (1.05 / (luminance(alarm) + 0.05)) >= 4.5
     button = tree.qml("Btn.qml")
     assert "color: btn.destructive ? Theme.alarm" in button
-    assert 'btn.primary || btn.destructive ? "#ffffff"' in button
+    assert button.count('color: btn.destructive ? "#ffffff"') == 2  # the icon and the label
 
 
 def test_the_play_counts_change_this_computers_rows_through_their_keeping(root, qapp):

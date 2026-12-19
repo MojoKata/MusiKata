@@ -13,13 +13,13 @@ QtObject {
         dark: {
             cyan: "#ffd84d", accent: "#fb8a45", pink: "#e23d4f",
             progress: "#ffc53d", accentHi: "#ffb38a", accentSoft: "#4b2003",
-            sel: "#4b2003", primaryA: "#904101", primaryB: "#a54c04",
+            sel: "#4b2003", primaryA: "#904101", primaryB: "#a54c04", primaryInk: "#ffffff",
             tiles: ["#ffd84d", "#fb8a45", "#e23d4f", "#d63aa6", "#8f4fd0", "#9ea32e", "#f6e0bd", "#5f86c9"]
         },
         light: {
             cyan: "#c27b00", accent: "#ae5007", pink: "#e23d4f",
             progress: "#ae6f07", accentHi: "#8b3e00", accentSoft: "#fee1d2",
-            sel: "#ffdac7", primaryA: "#904101", primaryB: "#a54c04",
+            sel: "#ffdac7", primaryA: "#904101", primaryB: "#a54c04", primaryInk: "#ffffff",
             tiles: ["#c8a409", "#cd6007", "#bb0030", "#ae0783", "#7423b6", "#797c03", "#d3a658", "#3b64ab"]
         },
         icon: ["#e3bc26", "#fb8a45", "#e23d4f"]
@@ -44,6 +44,7 @@ QtObject {
     readonly property color accentSoft: look.accentSoft
     readonly property color primaryA: look.primaryA
     readonly property color primaryB: look.primaryB
+    readonly property color primaryInk: look.primaryInk
     readonly property color cyan: look.cyan
     readonly property color pink: look.pink
     readonly property color ok: dark ? "#34d399" : "#047857"
@@ -62,6 +63,12 @@ QtObject {
     // first six the members' defaults in turn, the last two the picker's more (S06)
     readonly property var computers: ["#2dd4bf", "#60a5fa", "#f59e0b", "#c084fc", "#f472b6", "#a3e635", "#e5e7eb", "#d4a373"]
     readonly property color knob: dark ? "#eceef4" : "#ffffff"   // a switch's knob (S01)
+    // near white on the accent (R18.4's exception: the knob of a switch that is on, the number of the
+    // equalizer's chosen band), but the buttons' dark words' colour where the palette has them, as its
+    // accent is then too bright for white in the dark theme
+    readonly property bool bright: dark && look.primaryInk !== "#ffffff"
+    readonly property color knobOn: bright ? primaryInk : knob
+    readonly property color textOn: bright ? primaryInk : text
     readonly property color input: dark ? "#0f1217" : "#ffffff"
     readonly property color bar: dark ? "#0b0d11" : "#e9ebf0"         // the now-playing bar (R6.5), under the window
     readonly property color scrim: dark ? "#8c000000" : "#59000000"     // over the window, behind a dialog (T01)

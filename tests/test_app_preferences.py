@@ -184,7 +184,7 @@ def test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand(qapp):
 
 
 def test_the_colour_palette_is_a_row_of_cards_under_theme_ember_to_start():
-    """R6.2.3, R13.8, #218: the twelve palettes, a card each, kept in the shared settings."""
+    """R6.2.3, R13.8, #218: the seventeen palettes, a card each, kept in the shared settings."""
     keys = [r["key"] for r in preferences.rows_of("appearance", state())]
     assert keys[:2] == ["appearance.theme", "appearance.palette"]
     r = row("appearance", "appearance.palette")

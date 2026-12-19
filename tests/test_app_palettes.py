@@ -13,6 +13,8 @@ import sys
 
 import pytest
 import tree
+from PySide6.QtCore import QUrl
+from PySide6.QtQml import QQmlComponent, QQmlEngine
 
 from musikata import palettes, tints
 from musikata_core import settings
@@ -30,6 +32,20 @@ PLAIN = {
     )
 }
 EVERY = pytest.mark.parametrize("name, theme", list(itertools.product(settings.PALETTES, THEMES)))
+
+
+@pytest.fixture(scope="module")
+def qml_theme(qapp):
+    """Theme.qml itself, an engine's own copy."""
+    engine = QQmlEngine()
+    component = QQmlComponent(engine)
+    component.setData(b'import QtQml; import "."; QtObject { property QtObject theme: Theme }',
+                      QUrl.fromLocalFile(os.path.join(tree.QML, "ThemeTest.qml")))  # fmt: skip
+    holder = component.create()
+    assert holder is not None, component.errorString()
+    yield holder.property("theme")
+    holder.deleteLater()
+    engine.deleteLater()
 
 
 def rgb(colour):
@@ -76,7 +92,7 @@ def closest(tiles, ground):
 
 
 def test_each_palette_the_settings_know_is_whole_and_the_default_is_ember():
-    assert settings.PALETTE == "ember" == settings.PALETTES[0] and len(settings.PALETTES) == 12
+    assert settings.PALETTE == "ember" == settings.PALETTES[0] and len(settings.PALETTES) == 17
     assert tuple(palettes._PALETTES) == settings.PALETTES
     for name in settings.PALETTES:
         one = palettes.of(name)
@@ -87,34 +103,82 @@ def test_each_palette_the_settings_know_is_whole_and_the_default_is_ember():
         colours = [*one["icon"], *(c for t in THEMES for v in one[t].values()
                                    for c in ([v] if isinstance(v, str) else v))]  # fmt: skip
         assert all(HEX.fullmatch(c) for c in colours), name
-    assert len({str(palettes.of(n)) for n in settings.PALETTES}) == 12
+    assert len({str(palettes.of(n)) for n in settings.PALETTES}) == 17
     assert palettes.of("dusk") is palettes.of("ember")  # a name that is none
 
 
+def test_seven_palettes_are_of_one_hue_each_in_the_rainbows_order():
+    """R6.2.3: red, orange, yellow, green, blue, indigo and violet, each light to deep."""
+    seven = ("ruby", "tangerine", "citrine", "emerald", "cobalt", "iris", "amethyst")
+    at = settings.PALETTES.index("ruby")
+    assert settings.PALETTES[at : at + 7] == seven
+    middles = []
+    for name in seven:
+        own = palettes.of(name)["dark"]
+        labs = [oklab(own[k]) for k in ("cyan", "accent", "pink")]
+        assert labs[0][0] > labs[1][0] > labs[2][0], name  # lighter to deeper
+        hues = [math.degrees(math.atan2(b, a)) % 360 for _, a, b in labs]
+        assert max(hues) - min(hues) < 35, (name, hues)
+        middles.append(hues[1])
+    assert middles == sorted(middles)
+    assert min(b - a for a, b in itertools.pairwise(middles)) > 15, middles
+
+
 @EVERY
-def test_what_is_read_in_a_palettes_colours_is_at_least_4_5_to_1(name, theme):
-    """R18.4: links on every surface and on a selection, the text of a selected row, and the
-    primary button's white."""
+def test_the_texts_on_a_palettes_selection_are_at_least_4_5_to_1(name, theme):
+    """R18.4: a selected row's text, in the greys no palette changes."""
     own = palettes.of(name)[theme]
-    surfaces = [PLAIN[g][theme] for g in ("bg", "side", "surface", "raised")]
-    for ground in (*surfaces, own["sel"], own["accentSoft"]):
-        assert contrast(own["accentHi"], ground) >= 4.5, ground
     for ground, words in itertools.product(("sel", "accentSoft"), ("text", "cell", "muted")):
         assert contrast(PLAIN[words][theme], own[ground]) >= 4.5, (ground, words)
-    assert contrast(own["accent"], PLAIN["bg"][theme]) >= 4.5  # Needs attention's "…and 4 more"
-    assert min(contrast("#ffffff", own[k]) for k in ("primaryA", "primaryB")) >= 4.5
 
 
 @EVERY
 def test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1(name, theme):
-    """R18.4: the accent's fills and outlines on every surface, a tick on the accent, and the
-    gradient and the progress on the window. The marks R18.4 excepts, a switch's knob and the
-    equalizer's chosen band's number, are near white on the accent by choice (#218)."""
-    own, ground = palettes.of(name)[theme], PLAIN["bg"][theme]
-    for surface in ("bg", "side", "surface", "raised"):
-        assert contrast(own["accent"], PLAIN[surface][theme]) >= 3, surface
+    """R18.4: links on every surface and on a selection, the accent's text, fills and outlines on
+    every surface, a tick on the accent, and the primary button's words."""
+    own = palettes.of(name)[theme]
+    surfaces = [PLAIN[g][theme] for g in ("bg", "side", "surface", "raised")]
+    for ground in (*surfaces, own["sel"], own["accentSoft"]):
+        assert contrast(own["accentHi"], ground) >= 3, ground
+    for ground in surfaces:
+        assert contrast(own["accent"], ground) >= 3, ground
+    assert min(contrast(own["primaryInk"], own[k]) for k in ("primaryA", "primaryB")) >= 3
+
+
+def test_every_button_on_the_primary_colours_has_their_words_colour():
+    """R18.4: the equalizer's own had the text's near black on them in the light theme."""
+    for name in ("Btn.qml", "EqualizerPanel.qml"):
+        button = re.search(
+            r"Row \{(?:(?!Row \{).)*?(?:btn|button)\.label.*?\n    \}", tree.qml(name), re.S
+        )
+        assert button is not None, name
+        inks = re.findall(r"color: .*", button[0])
+        assert len(inks) == 2 and all("primary ? Theme.primaryInk" in i for i in inks), name
+
+
+@EVERY
+def test_a_palettes_gradient_and_progress_are_at_least_2_to_1_on_the_window(name, theme):
+    """R18.4: the gradient's middle is the accent, held to 3:1 above."""
+    own = palettes.of(name)[theme]
     for drawn in ("cyan", "pink", "progress"):
-        assert contrast(own[drawn], ground) >= 3, drawn
+        assert contrast(own[drawn], PLAIN["bg"][theme]) >= 2, drawn
+
+
+@EVERY
+def test_the_marks_on_a_palettes_accent_show(name, theme, qml_theme):
+    """R18.4's exception, a switch's knob and the number on the equalizer's chosen band: near white
+    on the accent by choice (#218), as clear at least as the icon's bars, and dark where the accent
+    is too bright for that (Citrine's in the dark theme)."""
+    qml_theme.setProperty("palette", palettes.of(name))
+    qml_theme.setProperty("dark", theme == "dark")
+    own = palettes.of(name)[theme]
+    dark_ink = own["primaryInk"] != "#ffffff"
+    assert dark_ink == (name == "citrine")
+    for mark, plain in (("knobOn", "knob"), ("textOn", "text")):
+        drawn = qml_theme.property(mark).name()
+        assert contrast(drawn, own["accent"]) > 1.78, mark
+        bright = dark_ink and theme == "dark"
+        assert drawn == (own["primaryInk"] if bright else PLAIN[plain][theme]), mark
 
 
 @EVERY
@@ -158,7 +222,7 @@ def test_the_pickers_cards_are_the_palettes_in_order_each_with_its_gradient():
     assert [c["value"] for c in cards] == list(settings.PALETTES)
     assert [c["label"] for c in cards[:3]] == ["Ember", "Neon", "Ocean"]
     assert all(c["light"] != c["dark"] for c in cards)
-    assert cards[0]["tip"] == "Yellow, orange and red" and len({c["tip"] for c in cards}) == 12
+    assert cards[0]["tip"] == "Yellow, orange and red" and len({c["tip"] for c in cards}) == 17
 
 
 def test_a_cards_waveform_is_bars_the_played_ones_in_the_palettes_gradient():

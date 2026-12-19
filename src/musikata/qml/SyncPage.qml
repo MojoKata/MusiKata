@@ -49,7 +49,7 @@ Column {
         ToolTip.text: sw.tip
         ToolTip.delay: 400
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sw.toggled(!sw.on) }
-        Rectangle { x: sw.on ? 20 : 3; y: 3; width: 16; height: 16; radius: 8; color: Theme.knob }
+        Rectangle { x: sw.on ? 20 : 3; y: 3; width: 16; height: 16; radius: 8; color: sw.on ? Theme.knobOn : Theme.knob }
     }
 
     component Box: TextField {  // a name, a port or an address typed
