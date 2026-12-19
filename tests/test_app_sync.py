@@ -331,7 +331,7 @@ def test_a_copys_line_says_its_state_and_the_first_thing_that_needs_a_look(
     seen = fields.pop("seen", NOW - timedelta(days=1))
     line = copy_line(a_copy(seen=seen, **fields), NOW, 2, ZONE)
     assert (line["status"], line["detail"], line["hint"]) == (status, detail, hint)
-    assert line["warn"] == bool(detail) and line["colour"] == 2
+    assert line["warn"] == bool(detail) and line["color"] == 2
     assert line["online"] == (fields.get("presence") is Presence.ONLINE)
 
 
@@ -440,7 +440,7 @@ def test_the_page_before_sync_has_run_says_it_is_off_with_the_first_line_and_the
     assert page["on"] is False and page["canSync"] and page["blocked"] == ""
     assert page["firstLine"] == firewall.FIRST_ON
     assert page["address"] == "Sync is off" and page["portProblem"] == ""
-    assert page["name"] == "Studio-PC" and page["port"] == "22718" and page["colour"] == 0
+    assert page["name"] == "Studio-PC" and page["port"] == "22718" and page["color"] == 0
     assert page["firewallText"] == firewall.help_for("linux", (), 22718).text
     assert page["commands"] == [] and page["blocking"] == "" and page["public"] == ""
     assert page["found"] == [] and page["findStatus"] == "" and page["copies"] == []
@@ -571,8 +571,8 @@ def test_the_addresses_added_say_how_they_stand_and_those_refused_why():
     assert off["addresses"][0]["status"] == ""  # sync off: nothing tried
 
 
-def test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_when_any():
-    """R20.12, S06: a line per copy, in the order peers gives (by name), each its colour after
+def test_the_copies_are_listed_with_their_colors_and_the_unpairing_note_only_when_any():
+    """R20.12, S06: a line per copy, in the order peers gives (by name), each its color after
     this computer's, and the note on unpairing under them; none (until #177 pairs), no list."""
     copies = [
         a_copy("Desktop", seen=NOW - timedelta(days=2)),
@@ -580,7 +580,7 @@ def test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_wh
         a_copy("Media-PC", Presence.ONLINE, clock_off=True, offset_ms=-3 * 3600_000),
     ]
     page = page_of(state(snap(copies=copies)), shown(), NOW, ZONE)
-    assert [(c["name"], c["status"], c["detail"], c["colour"]) for c in page["copies"]] == [
+    assert [(c["name"], c["status"], c["detail"], c["color"]) for c in page["copies"]] == [
         ("Desktop", "Last seen Dec 9", "", 1),
         ("Laptop", "Last seen yesterday", "Laptop has a new key. Pair it again.", 2),
         ("Media-PC", "Online", "Media-PC's clock is 3 hours off", 3),
@@ -770,7 +770,7 @@ def test_the_panel_and_the_request_show_each_stage_and_its_buttons(given, want):
 ENDINGS = [
     (pairing.Ending(pairing.WORDS), "The words didn't match",
      "Nothing changed. Pair again for new words."),
-    (pairing.Ending(pairing.CANCELLED, by_other=True), "Desktop canceled", "Nothing changed."),
+    (pairing.Ending(pairing.CANCELED, by_other=True), "Desktop canceled", "Nothing changed."),
     (pairing.Ending(pairing.UNANSWERED, pressed=True), "Desktop didn't answer", "Nothing changed."),
     (pairing.Ending(pairing.BUSY, by_other=True), "Desktop is busy.",
      "Press Find computers there and pick this computer."),
@@ -807,8 +807,8 @@ def test_a_pairing_over_with_nothing_to_say_and_none_are_closed():
 # ---------- the copies, the notice and Unpair's questions (S06, S11, S12) ----------
 
 
-def test_the_copies_are_the_clusters_members_by_order_with_their_colours_and_state():
-    """R20.12, A8.19, S06: the members but this computer, by their order, each its colour by that
+def test_the_copies_are_the_clusters_members_by_order_with_their_colors_and_state():
+    """R20.12, A8.19, S06: the members but this computer, by their order, each its color by that
     order (this computer's its own), its state from the peers' snapshot, "Not seen yet" before
     any; its key for Pair, offered on a copy that refused this computer as having a new key
     (S08)."""
@@ -820,7 +820,7 @@ def test_the_copies_are_the_clusters_members_by_order_with_their_colours_and_sta
     others = ("Studio-PC", "Desktop", "Media-PC", "Den-PC")
     given = state(snap(copies=copies), cluster=standing(me="Laptop", others=others))
     page = page_of(given, shown(), NOW, ZONE)
-    assert [(c["name"], c["colour"], c["status"], c["pair"]) for c in page["copies"]] == [
+    assert [(c["name"], c["color"], c["status"], c["pair"]) for c in page["copies"]] == [
         ("Studio-PC", 1, "Not seen yet", False),
         ("Desktop", 2, "Last seen Dec 9", False),
         ("Media-PC", 3, "Last seen yesterday", True),
@@ -830,7 +830,7 @@ def test_the_copies_are_the_clusters_members_by_order_with_their_colours_and_sta
         "Media-PC refused this computer: it knows this computer by another key. Pair it again."
     )
     assert page["copies"][2]["key"] == "04" * 32 and page["copies"][0]["computer"] == "studio-pc"
-    assert page["colour"] == 0 and page["paired"] and page["leave"]
+    assert page["color"] == 0 and page["paired"] and page["leave"]
     assert page["leaveLine"] == (
         "Take it out of this library's sync on every copy. The music stays here."
     )
@@ -839,11 +839,11 @@ def test_the_copies_are_the_clusters_members_by_order_with_their_colours_and_sta
 
 def test_a_copy_not_paired_lists_no_copies_and_offers_no_unpair_this_computer():
     """R20.6, R20.12: Unpair this computer only while paired; no list once out, the notice in its
-    place (S11), this computer keeping its colour."""
+    place (S11), this computer keeping its color."""
     given = state(snap(copies=[a_copy("Desktop")]), cluster=standing(False, me="Laptop"))
     page = page_of(given, shown(), NOW, ZONE)
     assert page["copies"] == [] and not page["paired"] and not page["leave"]
-    assert page["leaveLine"] == "" and page["unpairNote"] == "" and page["colour"] == 0
+    assert page["leaveLine"] == "" and page["unpairNote"] == "" and page["color"] == 0
     blocked = page_of(state(cluster=standing()), shown(blocked=sync_app.READ_ONLY), NOW, ZONE)
     assert blocked["paired"] and not blocked["leave"]  # R20.1: nothing can be done there
 
@@ -1513,7 +1513,7 @@ def test_find_computers_and_its_page_read_their_words_from_the_bridge():
         assert word in page, word
     assert 'qsTr("Color in Sync\'s listings")' in page
     assert 'qsTr("Tell that computer why for the next 10 minutes")' in page
-    assert sync_app.COLOUR_TIP == "Color in Sync's listings"
+    assert sync_app.COLOR_TIP == "Color in Sync's listings"
     assert sync_app.EXPLAIN_TIP == "Tell that computer why for the next 10 minutes"
     side = tree.qml("Sidebar.qml")
     assert "side.sync.cardShown" in side and "side.openSync()" in side
@@ -1554,7 +1554,7 @@ def test_the_tray_icons_tooltip_is_the_cards_sync_state_once_it_shows_else_the_f
 def test_the_pairing_controls_clicked_do_what_they_say_and_cancel_is_the_default(shell, qtbot):
     """R20.10, R20.12, S06, S09, S11, S12, X09: a row of Find computers clicked picks it; the
     panel's Pair and Cancel; the request's Enter is its Cancel, the default, and its Pair pairs;
-    Unpair this computer and a copy's Unpair ask first, Enter cancelling and Unpair unpairing;
+    Unpair this computer and a copy's Unpair ask first, Enter canceling and Unpair unpairing;
     Pair again on a refused line; the notice's × closes it."""
     open_sync(shell, qtbot)
     b = shell.sync

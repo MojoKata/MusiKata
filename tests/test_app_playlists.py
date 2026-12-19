@@ -516,7 +516,7 @@ def test_export_writes_absolute_paths_or_numbered_copies_to_the_folder_chosen(
     assert not lists.property("exportOpen")
 
 
-def test_export_cancelled_stops_the_copying(lists, root, qtbot, tmp_path, monkeypatch):
+def test_export_canceled_stops_the_copying(lists, root, qtbot, tmp_path, monkeypatch):
     music, index, _library = root
     for s in SONGS:
         os.makedirs(os.path.dirname(os.path.join(music, s["path"])), exist_ok=True)

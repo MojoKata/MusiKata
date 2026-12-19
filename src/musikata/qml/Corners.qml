@@ -3,7 +3,7 @@ import QtQuick.Shapes
 import "."
 
 // Rounded corners over a picture: what lies outside a rounded rectangle of its size, filled with
-// the colour behind it. Qt Quick's software renderer doesn't clip a Shape: there it is drawn into
+// the color behind it. Qt Quick's software renderer doesn't clip a Shape: there it is drawn into
 // a layer of its own size, which the clips above it cut (as Icon.qml's icons are).
 Shape {
     id: corners

@@ -152,7 +152,7 @@ def test_for_a_pr_it_compares_masters_last_green_run_with_the_pr_heads(capsys):
     )
     assert "| library | 97.2% / 93.2% |" in out
     assert "| tags | 98.9% / 96.0% |" in out  # the area its files are in, moved or not
-    # each run's coverage job's own log, not the run's: a job cancelled unstarted has none
+    # each run's coverage job's own log, not the run's: a job canceled unstarted has none
     assert ["run", "view", "--job", "101", "--repo", ci.REPO, "--log"] in fake.calls
     listed = [c for c in fake.calls if c[:2] == ["run", "list"]]
     assert listed[1][-2:] == ["--commit", "b" * 40] and "completed" in listed[0]

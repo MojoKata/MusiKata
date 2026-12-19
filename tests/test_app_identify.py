@@ -7,7 +7,7 @@ emptied, Identify by sound faded wherever it is offered, sending nothing; with M
 one constant, offered with no other change.
 
 The services are played back over the index as the tour plays them (tour.Services: AcoustID
-recognises the files HEARD names as songs of an album the index has, on its first edition, and
+recognizes the files HEARD names as songs of an album the index has, on its first edition, and
 nothing else; A7.8), and so are the fingerprints (tour.fingerprints): never fpcalc or the network.
 The key is the tests' own, given, or acoustid.APPLICATION_KEY's, MusiKata's own or emptied by a
 test.
@@ -422,7 +422,7 @@ def test_cancel_stops_at_once_and_what_was_found_stays(root, qtbot, qapp):
             held.set()
             cancel.wait(WAIT / 1000, until=go.is_set)
             if cancel.is_set():
-                return fingerprint.Ran(-1, cancelled=True)
+                return fingerprint.Ran(-1, canceled=True)
         return tour.fingerprints(args, timeout, cancel)
 
     f = make(root, run=run)

@@ -170,23 +170,23 @@ def test_a_file_is_fingerprinted_looked_up_and_its_release_fetched_past_one_not_
     assert h.found and h.release.id == GOLDBERG and h.track == 0 and len(c.net_.urls) == 2
 
 
-def test_a_fingerprint_acoustid_cant_name_is_not_recognised():
+def test_a_fingerprint_acoustid_cant_name_is_not_recognized():
     known = varied("acoustid/lookup-unknown", lambda v: v["results"].append(
         {"score": 0.71, "id": "cc33dd44-ee55-4ff6-8aa7-bb88cc99dd00"}))  # fmt: skip
     for answer in (recorded("acoustid/lookup-unknown"), known):  # known, but naming nothing
         c = client(("api.acoustid.org", answer))
         h = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY).value
-        assert not h.found and h.why == identify.NOT_RECOGNISED
+        assert not h.found and h.why == identify.NOT_RECOGNIZED
         assert [u for u in c.net_.urls if "musicbrainz" in u] == []
 
 
-def test_a_result_too_unsure_to_take_is_not_recognised():
+def test_a_result_too_unsure_to_take_is_not_recognized():
     def weak(answer):
         answer["results"][0]["score"] = 0.3
 
     c = client(("api.acoustid.org", varied("acoustid/lookup-aria", weak)))
     h = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY).value
-    assert h.why == identify.NOT_RECOGNISED and len(c.net_.urls) == 1  # no release asked for
+    assert h.why == identify.NOT_RECOGNIZED and len(c.net_.urls) == 1  # no release asked for
 
 
 def test_a_recording_no_release_of_which_can_be_had_says_so():
@@ -251,11 +251,11 @@ def test_a_run_stops_at_a_failure_at_cancel_and_without_fpcalc_or_a_key(monkeypa
     c = goldberg()
     failure = identify.identified(c, ["/m/1.flac", "/m/2.flac"], "fpcalc", cancel,
                                   lambda i, h: cancel.set(), played(), KEY)  # fmt: skip
-    assert failure.kind == http.CANCELLED  # after the first: the second never asked
+    assert failure.kind == http.CANCELED  # after the first: the second never asked
     assert len([u for u in c.net_.urls if "acoustid" in u]) == 1
     stopped = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(),
-                             lambda a, t, k: fingerprint.Ran(-1, cancelled=True), KEY)  # fmt: skip
-    assert stopped.failure.kind == http.CANCELLED
+                             lambda a, t, k: fingerprint.Ran(-1, canceled=True), KEY)  # fmt: skip
+    assert stopped.failure.kind == http.CANCELED
     quiet = goldberg()
     none = identify.identified(quiet, ["/m/1.flac"], None, http.Cancel(), print, played(), KEY)
     assert none.kind == identify.NO_FPCALC and none.text == fingerprint.MISSING
@@ -315,7 +315,7 @@ def test_the_preview_lists_the_files_identified_first_and_leaves_the_rest_alone(
     found = {
         1: identify.Heard(0.962, None, release, 0),
         2: identify.Heard(0.61, None, release, 2),
-        0: identify.Heard(why=identify.NOT_RECOGNISED),
+        0: identify.Heard(why=identify.NOT_RECOGNIZED),
     }
     done = identify.plan(files, found, tagging.Options())
     p = done.planned
@@ -323,7 +323,7 @@ def test_the_preview_lists_the_files_identified_first_and_leaves_the_rest_alone(
     assert p.new[0].title == "Smells Like Teen Spirit" and p.new[0].album == "Nevermind"
     assert p.new[1].title == "Come as You Are" and p.new[1].artist == "Nirvana"
     assert p.new[2] == files[0].tags and p.new[3] == files[3].tags  # left alone
-    assert p.notes == ("", "", identify.NOT_RECOGNISED, identify.NOT_LOOKED_UP)
+    assert p.notes == ("", "", identify.NOT_RECOGNIZED, identify.NOT_LOOKED_UP)
     assert done.words == ("Sure", "Doubtful", "", "")
     assert done.checked == (True, False, False, False)  # a doubtful match unchecked
     assert done.details[0].startswith("AcoustID is 96 % sure: Smells Like Teen Spirit")

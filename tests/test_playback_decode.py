@@ -105,7 +105,7 @@ def test_to_a_mono_device_every_channel_but_the_lfe_is_averaged():
     assert np.allclose(decode.mix_matrix(["LFE", "LFE2"], 1), [[0.5], [0.5]])  # nothing else
 
 
-def test_surround_folds_to_its_sides_with_the_centre_in_both_and_never_past_full_scale():
+def test_surround_folds_to_its_sides_with_the_center_in_both_and_never_past_full_scale():
     names = ["FL", "FR", "FC", "LFE", "BL", "BR", "SL", "SR"]
     m = decode.mix_matrix(names, 2)
     assert m[3].tolist() == [0, 0] and m[2, 0] == m[2, 1] > 0

@@ -105,12 +105,12 @@ def places_of(levels, depths, width=200.0, height=100.0):
                              width, height)  # fmt: skip
 
 
-def test_the_vertices_are_the_strip_in_its_colours_premultiplied():
+def test_the_vertices_are_the_strip_in_its_colors_premultiplied():
     depths = np.array([1.0, 0.0], np.float32)
     places = places_of(np.full((2, 4), 0.5), depths)
     v = analyzeritem.vertices(places, depths, QColor("#22d3ee"), QColor("#a78bfa"), GROUND)
     assert len(v) == 2 * landscape.vertices_per_slice(4)
-    xy, rgba = landscape.strip(places, landscape.line_widths(depths), *landscape.colours(depths))
+    xy, rgba = landscape.strip(places, landscape.line_widths(depths), *landscape.colors(depths))
     assert v["x"].tolist() == xy[:, 0].tolist() and v["y"].tolist() == xy[:, 1].tolist()
     assert v["rgba"].tolist() == rgba.tolist()  # opaque: premultiplied is as it was
 
@@ -122,7 +122,7 @@ def test_painted_the_front_hides_the_back_its_fill_under_its_line():
     front, back = QColor("#22d3ee"), QColor("#a78bfa")
     image = analyzeritem.painted(places, depths, front, back, GROUND, (200, 100), 1.0)
     assert (image.width(), image.height()) == (200, 100)
-    line, fill = landscape.colours(depths, (0x22, 0xD3, 0xEE), (0xA7, 0x8B, 0xFA), (14, 13, 24))
+    line, fill = landscape.colors(depths, (0x22, 0xD3, 0xEE), (0xA7, 0x8B, 0xFA), (14, 13, 24))
     foot, top = places.feet[1], places.points[1, 0, 1]  # the front: 100 down to ...
     inside = QColor(image.pixel(100, int((foot + top) / 2)))
     assert [inside.red(), inside.green(), inside.blue()] == fill[1, :3].tolist()  # front's fill

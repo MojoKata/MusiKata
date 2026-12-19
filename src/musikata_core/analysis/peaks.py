@@ -51,7 +51,7 @@ def pairs(samples: Samples, hop: int) -> tuple[Samples, Samples]:
 
 def bars(waveform: Peaks, count: int) -> Samples:
     """The heights, 0 to 1, of the `count` bars a view draws (A5.1): each the largest peak, above
-    or below the centre line, of the slices under it, as a share of the song's largest, so a
+    or below the center line, of the slices under it, as a share of the song's largest, so a
     quietly mastered song fills the view as a loud one does. A flat waveform's bars are 0."""
     if count <= 0:
         return np.zeros(0, np.float32)

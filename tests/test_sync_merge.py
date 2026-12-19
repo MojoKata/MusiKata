@@ -1,7 +1,7 @@
 """Which change wins (src/musikata_core/sync/merge.py; A8.11, R20.21): every pair of change kinds
 (a tag edit, a rating, a move, a rename, a trash, a new file, replaced audio, a change outside
 MusiKata's fields, an exclusion and its inclusion, a playlist's list, a smart rule, a dismissal and
-its restore, a setting, a colour, a settle choosing a field's value, and kinds landed elsewhere:
+its restore, a setting, a color, a settle choosing a field's value, and kinds landed elsewhere:
 a join, a missing song) made on two copies, on one song and on two, on one field and on two, apart
 and one after seeing the other, the clocks tied (the tie by log identity) and apart either way:
 the same outcome in either order and with either twice, nothing lost, and what lost listed; three

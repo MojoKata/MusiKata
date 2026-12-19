@@ -1,5 +1,5 @@
 """A save of many files (R4.7): each written in turn, off the GUI thread, its progress reported
-after each file, cancellable between files, and ending with the files that failed, each with why,
+after each file, cancelable between files, and ending with the files that failed, each with why,
 the others saved. A file is written by the writer the batch is given (safe.save, in MusiKata), so
 the batch is plain logic, tested with a writer that writes nothing; showing it and Retry are the
 Edit tags panel's.
@@ -11,7 +11,7 @@ write (`ahead`: the file read, what it holds and what it will hold), then has it
 before any file is touched: every file is listed as failed, with why, and `Outcome.refused` says
 it. There is no "done" step: a save that stops partway leaves its entry naming files it never
 reached, which Undo passes by as it finds them holding their old values (R4.9.1); an entry whose
-save wrote no file at all is removed (`drop`). Once the save ends (cancelled or not), the record is
+save wrote no file at all is removed (`drop`). Once the save ends (canceled or not), the record is
 told what each file written gave (`finished`), so a paired library logs what the save wrote in the
 sync log (A8.10, sync.journal). A batch without a record records, refuses and logs nothing; each
 save of MusiKata's has one, which keeps no entry when the history is off (R13.3)."""
@@ -48,12 +48,12 @@ class Failed:
 @dataclass
 class Outcome[T]:
     """How a batch ended: what each file written gave, the files that failed, and, when it was
-    cancelled, the files it didn't come to; when its entry couldn't be kept (`refused`, why),
+    canceled, the files it didn't come to; when its entry couldn't be kept (`refused`, why),
     nothing was written."""
 
     saved: list[T] = field(default_factory=list)
     failed: list[Failed] = field(default_factory=list)
-    cancelled: bool = False
+    canceled: bool = False
     left: list[Job] = field(default_factory=list)
     entry: str | None = None  # the change history's entry it made, by name (None: none)
     refused: str = ""  # why nothing was written: no entry could be kept ("": it wasn't refused)
@@ -105,7 +105,7 @@ class Batch[T]:
     `description` (what the save was, in words, for the Change history view) saying what it was;
     when it can't be written, no file is. `then`, run once the entry is written and before the
     first file, makes the changes the entry names that aren't files written (R2.12's plays an
-    undo gives back, noted on `record` beforehand) and says whether it made any. Cancelled
+    undo gives back, noted on `record` beforehand) and says whether it made any. Canceled
     before the entry is written, nothing is."""
 
     def __init__(
@@ -129,23 +129,23 @@ class Batch[T]:
         self._cancel.set()
 
     @property
-    def cancelled(self) -> bool:
+    def canceled(self) -> bool:
         return self._cancel.is_set()
 
     def run(self) -> Outcome[T]:
-        """Keeps the entry, then writes each file in turn, until done or cancelled, and says how
+        """Keeps the entry, then writes each file in turn, until done or canceled, and says how
         it went."""
         out: Outcome[T] = Outcome()
         total = len(self._jobs)
         # what the save is, so the App log says why each file after it was written (R14.1)
         log.info("%s: saving %d files", self._action, total)
         jobs = self._jobs if self._record is None else self._ahead(self._record, out)
-        if out.cancelled or out.refused:
+        if out.canceled or out.refused:
             return out
         made = self._then() if self._then is not None else False
         for n, job in enumerate(jobs):
             if self._cancel.is_set():
-                out.cancelled, out.left = True, jobs[n:]
+                out.canceled, out.left = True, jobs[n:]
                 break
             try:
                 written = self._write(job)
@@ -168,7 +168,7 @@ class Batch[T]:
             len(out.saved),
             total,
             f", {len(out.failed)} failed" if out.failed else "",
-            f", canceled before {len(out.left)}" if out.cancelled else "",
+            f", canceled before {len(out.left)}" if out.canceled else "",
         )
         return out
 
@@ -179,7 +179,7 @@ class Batch[T]:
         jobs = []
         for job in self._jobs:
             if self._cancel.is_set():  # nothing written yet: every file left
-                out.cancelled, out.left, out.failed = True, list(self._jobs), []
+                out.canceled, out.left, out.failed = True, list(self._jobs), []
                 return []
             try:
                 record.ahead(job)

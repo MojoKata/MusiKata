@@ -1,6 +1,6 @@
 """The window on every space or desktop (R15.2, the pin's All spaces), which Qt has no setting
-for, set on the system's own window: on macOS the NSWindow's collection behaviour "can join all
-spaces" (`behaviour_with`), through the Objective-C runtime; on Linux under X11 the window asks
+for, set on the system's own window: on macOS the NSWindow's collection behavior "can join all
+spaces" (`behavior_with`), through the Objective-C runtime; on Linux under X11 the window asks
 its window manager to be sticky and on every desktop (`_NET_WM_STATE_STICKY`, `_NET_WM_DESKTOP`
 0xFFFFFFFF, the EWMH's), through Qt's own xcb connection. Windows and Wayland have no supported
 way (`miniplayer.spaces_can`): there it does nothing.
@@ -36,12 +36,12 @@ NET_WM_STATE_REMOVE, NET_WM_STATE_ADD = 0, 1
 FROM_APP = 1  # the EWMH's source indication: a normal application
 
 
-def behaviour_with(behaviour: int, on: bool) -> int:
-    """An NSWindow's collection behaviour with "can join all spaces" set (and "move to the active
+def behavior_with(behavior: int, on: bool) -> int:
+    """An NSWindow's collection behavior with "can join all spaces" set (and "move to the active
     space", which can't be set with it, cleared) or cleared, its other bits kept."""
     if on:
-        return (behaviour | CAN_JOIN_ALL_SPACES) & ~MOVE_TO_ACTIVE_SPACE
-    return behaviour & ~CAN_JOIN_ALL_SPACES
+        return (behavior | CAN_JOIN_ALL_SPACES) & ~MOVE_TO_ACTIVE_SPACE
+    return behavior & ~CAN_JOIN_ALL_SPACES
 
 
 def client_message(window: int, kind: int, data: Sequence[int]) -> bytes:
@@ -103,9 +103,9 @@ def _mac(view: int, on: bool) -> None:
     ns_window = call(ctypes.c_void_p)(view, sel("window"))
     if not ns_window:
         return  # not on screen yet: it is applied again as it shows
-    behaviour = call(ctypes.c_ulong)(ns_window, sel("collectionBehavior"))
+    behavior = call(ctypes.c_ulong)(ns_window, sel("collectionBehavior"))
     call(None, ctypes.c_ulong)(
-        ns_window, sel("setCollectionBehavior:"), behaviour_with(behaviour, on)
+        ns_window, sel("setCollectionBehavior:"), behavior_with(behavior, on)
     )
 
 

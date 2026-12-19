@@ -211,7 +211,7 @@ Rectangle {
                 onClicked: side.library.openPlaylist(playlistId)
                 onMenu: (byKey) => playlistMenu.openFor(playlistId, byKey ? entry : null)
                 onRenamed: (text) => side.playlists.rename(playlistId, text)
-                onCancelled: side.playlists.cancelRename()
+                onCanceled: side.playlists.cancelRename()
                 DropArea {  // songs dragged onto it are added at its end; a file manager's files too (R8.5)
                     objectName: "playlistDrop"
                     anchors.fill: parent

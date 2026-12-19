@@ -17,8 +17,8 @@ time, as it comes (a release's build, R1.9). In order, `get`:
    past a minute gives up (R16.7); a host that says its limit for this network is used up
    (`X-RateLimit-Remaining: 0`, GitHub's) gives up at once (`LIMITED`).
 
-Every wait ends at once when the lookup is cancelled (`Cancel`), the request itself included: it
-runs on a thread of its own, and a cancelled lookup doesn't wait for its answer. Nothing escapes
+Every wait ends at once when the lookup is canceled (`Cancel`), the request itself included: it
+runs on a thread of its own, and a canceled lookup doesn't wait for its answer. Nothing escapes
 `get` as an exception: whatever goes wrong is a Failure, and a line in the log.
 
 The network is a thin edge passed in (`Transport`): tests give recorded answers, and the clock and
@@ -89,12 +89,12 @@ REFUSED = "refused"  # the service answered that it won't (a 4xx but 404 and 429
 NOT_FOUND = "not found"  # the service has nothing for it
 LIMITED = "limited"  # the host's limit for this network is used up for now (GitHub's, R1.9)
 BROKEN = "broken"  # the answer couldn't be read
-CANCELLED = "cancelled"
+CANCELED = "canceled"
 
 
 @dataclass(frozen=True)
 class Failure:
-    """Why a lookup gave nothing (R16.7): its `kind` (OFF … CANCELLED), the host, `message` (what
+    """Why a lookup gave nothing (R16.7): its `kind` (OFF … CANCELED), the host, `message` (what
     the dialog says, when the caller knows better than the kind: "No release matches …"), `detail`
     for the log, and the service's own answer, if it gave one (`body`)."""
 
@@ -119,7 +119,7 @@ class Failure:
             NOT_FOUND: f"{h} found nothing.",
             LIMITED: f"{h} is limiting how often it is asked from this network. Try again later.",
             BROKEN: f"{h}'s answer couldn't be read. Try again later.",
-            CANCELLED: "Canceled.",
+            CANCELED: "Canceled.",
         }.get(self.kind, f"The lookup from {h} failed.")
 
 
@@ -191,7 +191,7 @@ class Gate:
                 and online.services.get(service, True) is True)  # fmt: skip
 
 
-# ---------- cancelling and waiting ----------
+# ---------- canceling and waiting ----------
 
 
 class Cancel:
@@ -216,15 +216,15 @@ class Cancel:
             self._condition.notify_all()
 
     def wait(self, seconds: float | None, until: Callable[[], bool] = lambda: False) -> bool:
-        """Waits `seconds` (None: for ever), or until cancelled or `until()` (with `wake`);
-        whether it was cancelled."""
+        """Waits `seconds` (None: for ever), or until canceled or `until()` (with `wake`);
+        whether it was canceled."""
         with self._condition:
             self._condition.wait_for(lambda: self._set or until(), seconds)
             return self._set
 
 
 def real_sleep(seconds: float, cancel: Cancel) -> bool:
-    """Waits `seconds` unless cancelled first; whether it was."""
+    """Waits `seconds` unless canceled first; whether it was."""
     return cancel.wait(seconds)
 
 
@@ -240,7 +240,7 @@ class Limiter:
         self._last: float | None = None  # when the last request started, on the clock
 
     def take(self, cancel: Cancel) -> bool:
-        """Waits for the host to be free, then holds it; False, holding nothing, if cancelled."""
+        """Waits for the host to be free, then holds it; False, holding nothing, if canceled."""
         while not self._lock.acquire(timeout=0.05):
             if cancel.is_set():
                 return False
@@ -254,7 +254,7 @@ class Limiter:
 
     def space(self, cancel: Cancel) -> bool:
         """With the host held: waits out the pace since the last start, then marks this one's;
-        False if cancelled."""
+        False if canceled."""
         if self._last is not None:
             gap = self.pace - (self._clock.monotonic() - self._last)
             if gap > 0 and self._sleep(gap, cancel):
@@ -442,7 +442,7 @@ class Client:
         except Exception as e:  # nothing escapes a worker (R16.7): it is said, and logged
             log.exception("the lookup %s failed", request.url)
             got = failed(BROKEN, request.host, detail=repr(e))
-        if got.failure is not None and got.failure.kind not in (OFF, CANCELLED, NOT_FOUND):
+        if got.failure is not None and got.failure.kind not in (OFF, CANCELED, NOT_FOUND):
             log.warning("%s: %s (%s); nothing was changed", request.url, got.failure.text,
                         got.failure.detail)  # fmt: skip
         return got
@@ -454,13 +454,13 @@ class Client:
         if not self._allowed(request.service):  # R16.2: the one check, before anything
             return failed(OFF, host)
         if cancel.is_set():
-            return failed(CANCELLED, host)
+            return failed(CANCELED, host)
         kept = self._kept(request) if write is None else None
         if kept is not None:
             return Result(kept)
         limiter = self._limiters[host]
         if not limiter.take(cancel):
-            return failed(CANCELLED, host)
+            return failed(CANCELED, host)
         try:
             return self._ask(request, limiter, cancel, write)
         finally:
@@ -478,10 +478,10 @@ class Client:
             if not self._allowed(request.service):  # turned off while it waited
                 return failed(OFF, host)
             if not limiter.space(cancel):
-                return failed(CANCELLED, host)
+                return failed(CANCELED, host)
             answer = self._call(request, cancel, write)
             if answer is None:
-                return failed(CANCELLED, host)
+                return failed(CANCELED, host)
             if _timed_out(answer):
                 return failed(NO_ANSWER, host, detail=f"no answer in {TIMEOUT:g} s")
             if isinstance(answer, BaseException):
@@ -503,7 +503,7 @@ class Client:
                         f"{answer.status} {tries} times; the next wait {pause:g} s"))  # fmt: skip
                 log.info("%s answered %d: asking again in %g s", host, answer.status, pause)
                 if self._sleep(pause, cancel):
-                    return failed(CANCELLED, host)
+                    return failed(CANCELED, host)
                 continue
             if answer.status == 404:
                 return failed(NOT_FOUND, host)
@@ -516,13 +516,13 @@ class Client:
         self, request: Request, cancel: Cancel, write: Callable[[bytes], None] | None
     ) -> Answer | BaseException | None:
         """The request on a thread of its own, so a Cancel ends the wait for it at once: its
-        Answer, the OSError (or other error) it raised, or None if cancelled. A download's parts
+        Answer, the OSError (or other error) it raised, or None if canceled. A download's parts
         go to `write` from that thread; a Cancel stops them before the next part."""
         out: list[Answer | BaseException] = []
 
         def given(part: bytes) -> None:
             if cancel.is_set():
-                raise _Stopped("cancelled")
+                raise _Stopped("canceled")
             assert write is not None
             write(part)
 

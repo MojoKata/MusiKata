@@ -17,7 +17,7 @@ is text and whose copies are only the older `small` and `large`); and `none-404.
 `404` in HTML for c90d42c7-a19b-4908-9f8f-ac27e1d62929, a release it has nothing for. The shapes the
 archive can give but these don't show (`front` null, types null or holding what isn't text,
 addresses on another host, a list of no images) are made from them in the tests (`varied`). An
-image's bytes are the test's own: nothing a service drew is committed, as its licence is its owner's
+image's bytes are the test's own: nothing a service drew is committed, as its license is its owner's
 (R16.10)."""
 
 from fakes import FakeClock, FakeSleep, Recorded, recorded, varied

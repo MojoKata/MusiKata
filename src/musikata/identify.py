@@ -79,7 +79,7 @@ def progress_of(i: int, total: int, what: str, name: str) -> str:
 
 def found_text(found: int, total: int) -> str:
     """What the run found, once it has ended: 2 of 3 files recognized; None of the 3 files
-    recognised."""
+    recognized."""
     if not found:
         return f"None of the {plural(total, 'file')} recognized" if total > 1 else "Not recognized"
     return f"{found:,} of {plural(total, 'file')} recognized"
@@ -302,7 +302,7 @@ class IdentifyBySound(QObject):
             self._finding, self._ended = False, True
             found = sum(h.found for h in self._found.values())
             self._status = found_text(found, len(self._songs))
-            if failure is not None and failure.kind == http.CANCELLED:
+            if failure is not None and failure.kind == http.CANCELED:
                 self._status = f"Stopped · {self._status}" if self._found else "Stopped"
             elif failure is not None:
                 self._message = failure.text
@@ -405,7 +405,7 @@ class IdentifyBySound(QObject):
             self._problem = f"{failed_text(len(self._failed))}: {name} {first.why}"
             self.changed.emit()
             return
-        if not out.cancelled:
+        if not out.canceled:
             self._closing()
         self.changed.emit()
 

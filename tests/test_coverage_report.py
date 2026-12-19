@@ -2,7 +2,7 @@
 docs/process/testing.md, "Coverage").
 
 Why: an area's floor only stops it sliding back. A new module added to a well-covered area can
-arrive half tested and hide behind its neighbours, so each module is also held to a minimum of its
+arrive half tested and hide behind its neighbors, so each module is also held to a minimum of its
 own, lines and branches together as coverage.py counts them."""
 
 import importlib.util

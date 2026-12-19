@@ -27,7 +27,7 @@ reach it (`network_changed`, from `QNetworkInformation` in `app`).
   (`requested`), and the app opens the window over it (R20.10, #177's decision 12). Cancel is the
   request's default button.
 - **The list of copies** is the cluster's (R20.12): the members but this computer, by their order,
-  each its colour from a fixed palette by that order (Theme.qml's `computers`, A8.19), its state
+  each its color from a fixed palette by that order (Theme.qml's `computers`, A8.19), its state
   from the peers' snapshot, and Unpair, which asks first (`questionShown`, S12, Cancel the
   default); a copy that refused this computer as having a new key offers Pair (S08). **Unpair this
   computer** is a row after Name and port while the library is paired, and asks first too.
@@ -42,7 +42,7 @@ reach it (`network_changed`, from `QNetworkInformation` in `app`).
 - **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then:
   its tooltip is the folder's state in words (`doing_of`), then what needs a look and the linked
   folders away; its green line runs only while songs move, as long as they have got (`Peak`).
-- **Each copy's colour** (R20.12) is the one a `colour` entry set, else its order's; a colour
+- **Each copy's color** (R20.12) is the one a `colour` entry set, else its order's; a color
   picked is logged as such an entry through the journal, which reaches every copy.
 - **The folder's side** is told of each scan of the app's that ended, the song that stopped
   playing, and Retry (A8.17), and Change history is given the cluster's names (X11).
@@ -93,7 +93,7 @@ NONE_FOUND = "No other computer found yet"
 OFF_LINE = "Sync is off"  # the address line while sync is off: nothing listens
 UNPAIR_NOTE = "Unpairing doesn't take the music off that computer."  # R20.12
 NAME_TIP = "This computer's name, as your other computers show it"
-COLOUR_TIP = "Color in Sync's listings"  # S08
+COLOR_TIP = "Color in Sync's listings"  # S08
 EXPLAIN_TIP = "Tell that computer why for the next 10 minutes"  # S06
 DISMISS_TIP = "Take this line off; a later try lists it again"
 FIND_TIP = "List the computers on this network that sync can reach"
@@ -216,7 +216,7 @@ def to_send_text(n: int) -> str:
 def copy_line(
     copy: peers.Copy,
     now: datetime,
-    colour: int,
+    color: int,
     zone: tzinfo | None = None,
     *,
     far: bool = False,
@@ -226,7 +226,7 @@ def copy_line(
     is (`behind`, quiet: "12 changes to send", known while it is connected), what needs a look
     (`detail`, amber with the warning glyph: a new key, a refusal, a newer version, too far behind
     and compared back in (`far`, R20.14), its clock off, a firewall maybe blocking it, the first
-    that holds) and a quiet hint after it (`hint`: where to see why it refused), its colour's place
+    that holds) and a quiet hint after it (`hint`: where to see why it refused), its color's place
     in the palette, and whether it offers Pair (`pair`: it refused this computer, explaining that it
     knows it by another key, S08)."""
     status = "Online" if copy.presence is Presence.ONLINE else peers.last_seen_text(
@@ -254,7 +254,7 @@ def copy_line(
         "hint": hint,
         "warn": detail != "",
         "online": copy.presence is Presence.ONLINE,
-        "colour": colour,
+        "color": color,
         "key": "",
         "pair": copy.refused == session.NEW_KEY,
     }
@@ -267,12 +267,12 @@ def member_line(
     zone: tzinfo | None = None,
     *,
     line: replica.Line | None = None,
-    colour: str = "",
+    color: str = "",
 ) -> dict[str, Any]:
     """A member of the cluster as the list of copies shows it (R20.12): its line as the peers'
     snapshot has it (`copy_line`; "Not seen yet" before any), named as the records name it, how
     far behind it is and whether it is too far behind, as the folder's side has it (`line`), its
-    colour (the one set, else its order's, A8.19: `colour_place`), and its key, which Pair on the
+    color (the one set, else its order's, A8.19: `color_place`), and its key, which Pair on the
     line is given (S08)."""
     if copy is None:
         copy = peers.Copy(
@@ -281,7 +281,7 @@ def member_line(
         )  # fmt: skip
     far = line is not None and line.far
     to_send = line.to_send if line is not None and line.connected else 0
-    shown = copy_line(replace(copy, name=member.name), now, colour_place(colour, member.order),
+    shown = copy_line(replace(copy, name=member.name), now, color_place(color, member.order),
                       zone, far=far, to_send=to_send)  # fmt: skip
     return {**shown, "computer": member.computer, "key": member.key}
 
@@ -289,9 +289,9 @@ def member_line(
 def copies_of(
     state: engine.State | None, now: datetime, zone: tzinfo | None = None
 ) -> tuple[list[dict[str, Any]], int]:
-    """The list of copies (R20.12) and this computer's colour: the cluster's other members by
+    """The list of copies (R20.12) and this computer's color: the cluster's other members by
     their order while this copy is paired, none while it isn't (the notice takes the list's place,
-    S11); without a cluster of its own (an engine given a fixed one), the peers' copies, coloured
+    S11); without a cluster of its own (an engine given a fixed one), the peers' copies, colored
     after this computer's."""
     snap = state.peers if state is not None else None
     standing = state.cluster if state is not None else None
@@ -299,8 +299,8 @@ def copies_of(
         copies = snap.copies if snap is not None else ()
         return [copy_line(c, now, i + 1, zone) for i, c in enumerate(copies)], 0
     me = next((m for m in standing.members if m.this), None)
-    colours = {c.lower(): v for c, v in (state.colours if state is not None else ())}
-    mine = colour_place(colours.get(me.computer.lower(), ""), me.order) if me is not None else 0
+    colors = {c.lower(): v for c, v in (state.colors if state is not None else ())}
+    mine = color_place(colors.get(me.computer.lower(), ""), me.order) if me is not None else 0
     if not standing.paired:
         return [], mine
     by_id = {c.computer.lower(): c for c in (snap.copies if snap is not None else ())}
@@ -313,7 +313,7 @@ def copies_of(
             now,
             zone,
             line=sides.get(m.computer.lower()),
-            colour=colours.get(m.computer.lower(), ""),
+            color=colors.get(m.computer.lower(), ""),
         )  # fmt: skip
         for m in standing.members
         if not m.this
@@ -569,7 +569,7 @@ def page_of(
         words = why or (target_text(target) if target is not None and running else "")
         addresses.append({"index": i, "text": address_text(host, port), "status": words,
                           "warn": bool(why)})  # fmt: skip
-    copies, colour = copies_of(state, now, zone)
+    copies, color = copies_of(state, now, zone)
     paired = state is not None and state.cluster is not None and state.cluster.paired
     card = card_of(state, paired, on, shown.blocked, shown.peak)
     members = state.cluster.members if state is not None and state.cluster is not None else ()
@@ -601,7 +601,7 @@ def page_of(
         "portError": typed.get("portError", ""),
         "address": (snap.address if running and snap is not None else OFF_LINE),
         "portProblem": port_line,
-        "colour": colour,
+        "color": color,
         "computer": me.computer if me is not None else "",
         "paired": paired,
         "leave": paired and can,
@@ -633,7 +633,7 @@ def page_of(
             public_text(state.public_reason, shown.platform) if public and state is not None else ""
         ),  # fmt: skip
         "problems": problems,
-        "palette": [n.title() for n in COLOURS],  # the picker's colours, each named (S06)
+        "palette": [n.title() for n in COLORS],  # the picker's colors, each named (S06)
         "sending": sending_row(state, c, paired and can, card),
         "limit": limit_row(
             c, typed, paired and can and not (state is not None and state.claimed_by)
@@ -655,9 +655,9 @@ def public_text(reason: str, platform: str = sys.platform) -> str:
 
 # ---------- syncing, on the card and the page (#179's S10: R20.7, R20.12, R20.19, R20.20)
 
-# the palette of computers' colours, by name as a `colour` entry carries it (A8.19), in
+# the palette of computers' colors, by name as a `colour` entry carries it (A8.19), in
 # Theme.qml's `computers` order: the first six each member's default in turn, by its order
-COLOURS = ("teal", "blue", "amber", "purple", "pink", "lime", "silver", "tan")
+COLORS = ("teal", "blue", "amber", "purple", "pink", "lime", "silver", "tan")
 FAR_TEXT = "Too far behind: comparing it with this copy"  # R20.14, S06
 PAUSED = "Paused"  # R20.19
 PAUSED_LINE = "Resume carries on where it stopped."  # S06, after "Paused."
@@ -674,12 +674,12 @@ RAISED = "Stopped: changes couldn't be applied. They're tried again at the next 
 UNKNOWN = "another computer"
 
 
-def colour_place(colour: str, order: int) -> int:
-    """A computer's colour's place in the palette (R20.12, A8.19): the one set by its `colour`
-    entry (`COLOURS`' name), else its order's default, the first six in turn; a name this version
-    doesn't know (a later version's colour) is read as the default."""
-    if colour in COLOURS:
-        return COLOURS.index(colour)
+def color_place(color: str, order: int) -> int:
+    """A computer's color's place in the palette (R20.12, A8.19): the one set by its `colour`
+    entry (`COLORS`' name), else its order's default, the first six in turn; a name this version
+    doesn't know (a later version's color) is read as the default."""
+    if color in COLORS:
+        return COLORS.index(color)
     return order % 6
 
 
@@ -1264,7 +1264,7 @@ class Sync(QObject):
     @Slot(int)
     def cancel(self, serial: int) -> None:
         """Cancel on the panel or the request showing the pairing `serial` (R20.10), or Done or
-        Close once it is over: the pairing cancelled if it isn't over (a request's caller ignored
+        Close once it is over: the pairing canceled if it isn't over (a request's caller ignored
         for 30 minutes), and closed."""
         if self._engine is not None:
             self._engine.answer(engine.CLOSE, serial)
@@ -1298,7 +1298,7 @@ class Sync(QObject):
         if self._engine is not None:
             self._engine.close_notice()
 
-    # ---------- syncing: pause, the speed limit, the claim, the colours, the folder's calls
+    # ---------- syncing: pause, the speed limit, the claim, the colors, the folder's calls
 
     @Slot(bool)
     def setPaused(self, paused: bool) -> None:  # noqa: N802
@@ -1350,19 +1350,19 @@ class Sync(QObject):
             self._engine.sync_from_here()
 
     @Slot(str, int)
-    def setColour(self, computer: str, place: int) -> None:  # noqa: N802
-        """A colour picked in a swatch's picker (R20.12): a `colour` entry of the log naming the
+    def setColor(self, computer: str, place: int) -> None:  # noqa: N802
+        """A color picked in a swatch's picker (R20.12): a `colour` entry of the log naming the
         computer (A8.19), which reaches every copy; nothing while the library isn't paired, or
         for a place that isn't the palette's."""
-        if not 0 <= place < len(COLOURS) or not computer or self.journal is None:
+        if not 0 <= place < len(COLORS) or not computer or self.journal is None:
             return
         standing = self._standing()
         if standing is None or not standing.paired:
             return
-        wrote = journal.Wrote(logs.COLOUR, {"computer": computer.lower(), "colour": COLOURS[place]})
+        wrote = journal.Wrote(logs.COLOR, {"computer": computer.lower(), "colour": COLORS[place]})
         done = self.journal.log([wrote])
         if done.stopped:
-            log.warning("the colour of %s wasn't logged: %s", computer, done.stopped)
+            log.warning("the color of %s wasn't logged: %s", computer, done.stopped)
 
     def scanned(self) -> None:
         """The app's scan of the folder ended (A8.19): sync scans it too."""

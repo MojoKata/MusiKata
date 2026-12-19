@@ -4,7 +4,7 @@ import MusiKata
 import "."
 
 // The now-playing bar (R6.5, L01-albums), the full width along the bottom: on the left the song's
-// cover, title, artist and album and its rating, set by its stars (R10.2); in the centre
+// cover, title, artist and album and its rating, set by its stars (R10.2); in the center
 // shuffle, previous, play/pause, next and repeat (R7.3), and under them the time played, the seek
 // bar and the length (the song's waveform, R11.2: hovering shows the time under the pointer,
 // clicking or dragging seeks there, R7.4, and it never takes the focus, so ← and → seek whatever
@@ -234,7 +234,7 @@ Rectangle {
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 11; features: { "tnum": 1 } }
     }
-    // the waveform as the seek bar (R11.2, R11.1): the played part in the gradient, the rest grey,
+    // the waveform as the seek bar (R11.2, R11.1): the played part in the gradient, the rest gray,
     // the play head over it; hovering shows the time under the pointer, and clicking or dragging
     // seeks there (R7.4)
     Item {
@@ -242,7 +242,7 @@ Rectangle {
         objectName: "seekBar"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 51
-        // centred, it leaves its length's room (10 + 44) and 8 more before the right's controls
+        // centered, it leaves its length's room (10 + 44) and 8 more before the right's controls
         width: Math.min(460, Math.max(160, Math.min(bar.width - 2 * 400,
                                                     2 * (right.x - bar.width / 2 - 62))))
         height: 26
@@ -330,7 +330,7 @@ Rectangle {
             objectName: "sleepMoon"
             anchors.verticalCenter: parent.verticalCenter
             visible: bar.sleep.running
-            onVisibleChanged: if (!visible) sleepMenu.close()  // ended or cancelled: its menu goes
+            onVisibleChanged: if (!visible) sleepMenu.close()  // ended or canceled: its menu goes
             width: moonRow.width + 20
             height: 30
             radius: 15

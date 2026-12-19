@@ -36,7 +36,7 @@ def png(color):
     return bytes(buf.data())
 
 
-ALBUMS = [  # artist, album, year, genre, songs, cover's colour (None: no cover)
+ALBUMS = [  # artist, album, year, genre, songs, cover's color (None: no cover)
     ("Lumen Drift", "Glass Harbor", 2019, "Electronic", 3, "#3366cc"),
     ("Lumen Drift", "Tide Tables", 2022, "Electronic", 2, "#33aa66"),
     ("Mara Okafor", "Kindling", None, None, 2, None),

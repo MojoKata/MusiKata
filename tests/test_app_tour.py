@@ -392,10 +392,10 @@ def test_the_tours_covers_are_painted_as_t04_draws_them(qapp):
         assert art.sniff(tour.cover_art(motif, 3, 64)) == art.ImageInfo("jpeg", 64, 64)
 
 
-def test_the_tours_acoustid_recognises_the_files_heard_names_and_nothing_else(tmp_path, qapp):
+def test_the_tours_acoustid_recognizes_the_files_heard_names_and_nothing_else(tmp_path, qapp):
     """T08: fpcalc played back, a fingerprint naming the file; AcoustID's answer naming the
     album's song on its first edition, in the shape it gives, with the score HEARD says; another
-    fingerprint, or a file it doesn't name, recognised as nothing."""
+    fingerprint, or a file it doesn't name, recognized as nothing."""
     from musikata_core.online import acoustid, fingerprint, http, musicbrainz
 
     index, played = services(tmp_path)

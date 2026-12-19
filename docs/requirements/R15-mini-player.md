@@ -27,7 +27,7 @@ it through four states, each with its own look (`M04-pin-states`), off, on top, 
 spaces, all spaces, then off again, and its tooltip names the state, as "Pin: on top, all spaces"
 ("all desktops" on Linux). Windows and Wayland give an app no way to put a window on every space,
 so there the pin is off or on top and the mini player's menu shows On top alone; on Wayland the compositor
-decides whether On top is honoured. Each mode keeps its own place: the mini player its
+decides whether On top is honored. Each mode keeps its own place: the mini player its
 position, and a size per layout; full size its own position and size, or maximized.
 
 R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
@@ -38,7 +38,7 @@ R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
 | **Card** | Upright and complete: the cover edge to edge at its top with × and the pin over it, "Track 4 of 10 · Glass Harbor", title, rating (settable, R10.2), artist, year and genre, the song's waveform as a seek bar (R11.2) with the times, and the controls | 300 × 512 |
 | **Cover** | The cover edge to edge, with spectrum bars over its lower part, black or white as reads on the cover and a stub each while paused (as R2.6.1), and the green progress line at its foot (as R11.4.3); the title, artist and album, the controls, × and the pin show over a dark gradient, and rest as R15.4 says | 300 × 300 |
 | **Details** | The Card without the cover: track, title, rating, artist, year and genre, the waveform seek bar with the times, and the controls | 300 × 240 |
-| **Disc** | The cover as a round disc, a progress ring around it in the `progress` colour that seeks as the waveform seek bar does (R11.2: a click jumps there, a drag scrubs round it, the time under the pointer in a tip, the ring a little thicker under it), the spectrum as short rays around the ring, then title, artist and album, and the controls | 264 × 320 |
+| **Disc** | The cover as a round disc, a progress ring around it in the `progress` color that seeks as the waveform seek bar does (R11.2: a click jumps there, a drag scrubs round it, the time under the pointer in a tip, the ring a little thicker under it), the spectrum as short rays around the ring, then title, artist and album, and the controls | 264 × 320 |
 | **Radial breath** | Laid out as the Disc: in the disc's place its radial analyzer (R11.5) with 72 rays, its ring moving as R11.5.2 says; then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
 | **Radial cymatic** | Laid out as the Disc: in the disc's place a round sand plate, its faint disc and thin rim, half as wide as the whole, its sand as Cymatic's (R11.6.1, R11.6.2) in tighter lines, its figures taking turns as Cymatic's do with Cycle pattern checked (R11.6.5), and round it the 72 rays of a radial analyzer (R11.5); then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
 | **Radial ripple** | Laid out as the Disc: in the disc's place its radial analyzer (R11.5) with 72 rays, its ring moving as R11.5.2 says; then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |

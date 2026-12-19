@@ -5,7 +5,7 @@ trash gives it.
 
 - **Finding them** (`found`) is two indexed queries over the index, never a pass over the files:
   the songs whose `audio_hash` another song has (the index of A2.1), and those whose `copy_key`,
-  the normalised pair of artist and title (`song_key`, kept by the scan), another song has (its
+  the normalized pair of artist and title (`song_key`, kept by the scan), another song has (its
   index, with the length). Only those songs are read, with their plays (R7.9, every computer's)
   and rating (R10); `group` makes them groups: songs joined by a hash or by a key with lengths
   within WITHIN seconds of the group's shortest, a song in one group at most. A group whose copies
@@ -68,7 +68,7 @@ def plain(text: str | None) -> str:
 
 
 def song_key(artist: str | None, title: str | None) -> str | None:
-    """The normalised pair likely copies share (A2.6): the artist's and the title's `plain`
+    """The normalized pair likely copies share (A2.6): the artist's and the title's `plain`
     text; None when either is empty, as a song without them can't be said to be another."""
     a, t = plain(artist), plain(title)
     return f"{a}\0{t}" if a and t else None

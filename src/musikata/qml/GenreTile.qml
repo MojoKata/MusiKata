@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// A genre in the Genres view (R9.1, G01-genres): a card tinted in the genre's own colour (one of
+// A genre in the Genres view (R9.1, G01-genres): a card tinted in the genre's own color (one of
 // the palette's eight, R6.2.3, the same for the genre wherever it is shown), its name, its songs and albums, and three
 // of its covers overlapping. As Folders' tiles (FolderTile, R6.12.2): a click selects it (`tapped`,
 // with the keys held), a double click opens its page (`activated`); under the pointer, and while

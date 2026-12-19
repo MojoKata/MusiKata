@@ -42,7 +42,7 @@ from . import attention, rootfiles
 from .attention import Entry
 
 PROBLEM, SUGGESTION = "problem", "suggestion"
-WARN, ERR = "warn", "err"  # a mark's colours: amber and red (decision 3)
+WARN, ERR = "warn", "err"  # a mark's colors: amber and red (decision 3)
 # the kinds that mark a song, in the order a mark's tooltip names them (L33)
 PROBLEMS = (
     attention.COPIES,

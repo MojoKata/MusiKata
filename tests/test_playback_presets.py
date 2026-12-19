@@ -493,8 +493,8 @@ def test_any_bytes_at_all_read_as_text(data):
 
 def test_a_preset_kept_is_read_back_as_it_was_and_its_unknown_fields_are_kept():
     rock, _ = presets.to_graphic(presets.find("Rock", ()), "Rock (graphic)")
-    data = presets.preset_data(rock, {"name": "Rock (graphic)", "colour": "red", "gains": []})
-    assert data["colour"] == "red" and "from_bands" in data
+    data = presets.preset_data(rock, {"name": "Rock (graphic)", "color": "red", "gains": []})
+    assert data["color"] == "red" and "from_bands" in data
     problems = []
     assert presets.preset_of(data, "p", problems) == rock and problems == []
     cut = presets.band_data(Band("high-cut", 12_000, 0, 0.7))

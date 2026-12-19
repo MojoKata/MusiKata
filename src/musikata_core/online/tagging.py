@@ -13,7 +13,7 @@ online…'s steps (covers.releases: A7.4's search and match), so the two agree o
   already); the release's date, else its group's first; the
   release's genres, else its group's (those given most, as Picard keeps them); Compilation for a
   release by Various Artists. Left: what R4.1 has no field for (the original date, the label, the
-  catalogue number, the barcode, the release's type, status, country, script and ASIN), the sort
+  catalog number, the barcode, the release's type, status, country, script and ASIN), the sort
   names (R2.13 sorts by its own rule), the composer (a work's, which the release doesn't carry),
   the comment, the rating and the cover (R16.4's).
 - `ids_of`: the MusicBrainz ids saving writes with Save MusicBrainz ids (R16.9).

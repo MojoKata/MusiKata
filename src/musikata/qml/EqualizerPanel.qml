@@ -513,8 +513,8 @@ Item {
                         lineMid: Theme.accent
                         lineTo: Theme.pink
                         accent: Theme.accent
-                        ownColour: Qt.rgba(Theme.accentHi.r, Theme.accentHi.g, Theme.accentHi.b, 0.55)
-                        compareColour: Theme.text
+                        ownColor: Qt.rgba(Theme.accentHi.r, Theme.accentHi.g, Theme.accentHi.b, 0.55)
+                        compareColor: Theme.text
                     }
                     Repeater {  // the bands' handles, numbered (R19.2): by count, so a drag keeps its handle
                         model: panel.eq.handles.length

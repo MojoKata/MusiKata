@@ -8,7 +8,7 @@ songs", Revert and Save; for one song, the file and the tags kept without showin
 The songs' tags are read from the index, and one song's kept tags from its file, off the GUI
 thread (the search thread, models.Searcher), as are the values Artist, Album artist, Album and
 Genre suggest (R4.6, search.suggestions). A save is a batch (tags.Batch, R4.7) on a thread of
-its own: each file in turn, progress for more than a few, cancellable between files, the files
+its own: each file in turn, progress for more than a few, cancelable between files, the files
 that failed listed with why and a Retry, the others saved; it is kept in the change history and
 followed by its message with Undo (history.ChangeHistory, R4.9, R6.7), and the rows of the files
 written updated in the index (Library.saved). MP3s are written in the root's ID3 version and
@@ -333,7 +333,7 @@ def view_field(
     field: edit.Field, typed: str | None, changed: bool, problem: str | None
 ) -> dict[str, Any]:
     """A field as QML lays it out: its label, the text it holds (what was typed, else what the
-    songs share), the grey "Mixed" placeholder (R4.3), whether it is changed (R4.4: outlined, a
+    songs share), the gray "Mixed" placeholder (R4.3), whether it is changed (R4.4: outlined, a
     dot) or can't be written, the values in use for its ▾, whether it suggests (R4.6), and for
     Genre holding several genres, each as a chip (R9.2)."""
     text = field.text if typed is None else typed

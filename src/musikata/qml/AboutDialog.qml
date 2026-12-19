@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import "."
 
 // About MusiKata (R6.6, X05-about), over the window from ⋮: the app's icon, name and version, its
-// licence, the project's page, the release key's fingerprint once the key is made (no row before),
+// license, the project's page, the release key's fingerprint once the key is made (no row before),
 // and the third-party notices, opened in the system's viewer (faded, saying why, run from source).
 // Close, ×, or Escape close it. What it shows and does is musikata.about's (About).
 Item {
@@ -124,9 +124,9 @@ Item {
                 font { family: Theme.sans; pixelSize: 14 }
             }
             Fact {
-                objectName: "aboutLicence"
+                objectName: "aboutLicense"
                 label: qsTr("License")
-                value: dialog.about.licence
+                value: dialog.about.license
             }
             Fact {
                 objectName: "aboutPage"

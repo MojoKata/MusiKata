@@ -5,7 +5,7 @@ to 0 dB; and, dashed, the selected band's own curve (N05) or the ten sliders' th
 it (R19.6).
 
 It is drawn as one image, painted with `QPainter` on the GUI thread when the curve, the size or a
-colour changes, and shown by one image node (waveitem.py's `image_node`): slice 8 learned that
+color changes, and shown by one image node (waveitem.py's `image_node`): slice 8 learned that
 Qt Quick's software renderer, offscreen and where there is no GPU, is slow with many nodes, and
 one image is drawn the same by every renderer. The render thread only takes the image.
 
@@ -61,11 +61,11 @@ def painted(
     curve: np.ndarray,
     zero: float,
     dashed: Sequence[tuple[np.ndarray, QColor]],
-    colours: dict[str, QColor],
+    colors: dict[str, QColor],
 ) -> QImage:
     """The curve (rows of `points`) painted in an image of `size` at the display's pixel `ratio`:
     the shade between it and the 0 dB line at `zero`, the line in the gradient, and each of
-    `dashed` dashed in its colour; the rest transparent."""
+    `dashed` dashed in its color; the rest transparent."""
     width, height = (max(1, math.ceil(v * ratio)) for v in size)
     image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(ratio)
@@ -73,9 +73,9 @@ def painted(
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setClipRect(QRectF(0, 0, size[0], size[1]))
-    for rows, colour in dashed:
+    for rows, color in dashed:
         if len(rows) > 1:
-            pen = QPen(colour, DASHED, Qt.PenStyle.DashLine)
+            pen = QPen(color, DASHED, Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(_path(rows))
@@ -84,15 +84,15 @@ def painted(
         shade.lineTo(float(curve[-1, 0]), zero)
         shade.lineTo(float(curve[0, 0]), zero)
         shade.closeSubpath()
-        fill = QColor(colours["accent"])
+        fill = QColor(colors["accent"])
         fill.setAlphaF(SHADE_ALPHA)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
         painter.drawPath(shade)
         gradient = QLinearGradient(float(curve[0, 0]), 0, float(curve[-1, 0]), 0)
-        gradient.setColorAt(0, colours["from"])
-        gradient.setColorAt(0.5, colours["mid"])
-        gradient.setColorAt(1, colours["to"])
+        gradient.setColorAt(0, colors["from"])
+        gradient.setColorAt(0.5, colors["mid"])
+        gradient.setColorAt(1, colors["to"])
         pen = QPen(gradient, LINE)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -103,13 +103,13 @@ def painted(
     return image
 
 
-def _colour(name: str, notify: Signal, signal: str) -> Any:
+def _color(name: str, notify: Signal, signal: str) -> Any:
     def get(self: Curve) -> QColor:
-        return self._colours[name]
+        return self._colors[name]
 
-    def set_(self: Curve, colour: QColor) -> None:
-        if QColor(colour) != self._colours[name]:
-            self._colours[name] = QColor(colour)
+    def set_(self: Curve, color: QColor) -> None:
+        if QColor(color) != self._colors[name]:
+            self._colors[name] = QColor(color)
             self._repaint()
             getattr(self, signal).emit()
 
@@ -147,7 +147,7 @@ class Curve(QQuickItem):
     """The curve as QML places it (`EqCurve` of `import MusiKata`): `values` (dB across it, evenly
     spread), `own` and `compare` dashed (empty: none), from `padX` to the width less it, `span`
     dB from the middle to `padY` from the top; drawn in `from`, `mid` and `to`, shaded in
-    `accent`, the dashed ones in `ownColour` and `compareColour`."""
+    `accent`, the dashed ones in `ownColor` and `compareColor`."""
 
     curveChanged = Signal()
     lookChanged = Signal()
@@ -157,13 +157,13 @@ class Curve(QQuickItem):
         self.setFlag(QQuickItem.Flag.ItemHasContents, True)
         self._values: dict[str, list[float]] = {"values": [], "own": [], "compare": []}
         self._numbers = {"padX": 0.0, "padY": 0.0, "span": 12.0}
-        self._colours = {
+        self._colors = {
             "from": QColor("#22d3ee"),
             "mid": QColor("#a78bfa"),
             "to": QColor("#f472b6"),
             "accent": QColor("#a78bfa"),
-            "ownColour": QColor("#c4b5fd"),
-            "compareColour": QColor("#eceef4"),
+            "ownColor": QColor("#c4b5fd"),
+            "compareColor": QColor("#eceef4"),
         }
         self._image = QImage()
         self.paints = 0  # how many times it was painted, for the tests
@@ -175,12 +175,12 @@ class Curve(QQuickItem):
     padX = _number("padX", lookChanged, "lookChanged")
     padY = _number("padY", lookChanged, "lookChanged")
     span = _number("span", lookChanged, "lookChanged")
-    lineFrom = _colour("from", lookChanged, "lookChanged")
-    lineMid = _colour("mid", lookChanged, "lookChanged")
-    lineTo = _colour("to", lookChanged, "lookChanged")
-    accent = _colour("accent", lookChanged, "lookChanged")
-    ownColour = _colour("ownColour", lookChanged, "lookChanged")
-    compareColour = _colour("compareColour", lookChanged, "lookChanged")
+    lineFrom = _color("from", lookChanged, "lookChanged")
+    lineMid = _color("mid", lookChanged, "lookChanged")
+    lineTo = _color("to", lookChanged, "lookChanged")
+    accent = _color("accent", lookChanged, "lookChanged")
+    ownColor = _color("ownColor", lookChanged, "lookChanged")
+    compareColor = _color("compareColor", lookChanged, "lookChanged")
 
     def geometryChange(self, new: QRectF | QRect, old: QRectF | QRect) -> None:  # noqa: N802
         super().geometryChange(new, old)
@@ -204,10 +204,10 @@ class Curve(QQuickItem):
 
         window = self.window()
         ratio = ratio_of(window)
-        dashed = [(at(self._values["own"]), self._colours["ownColour"]),
-                  (at(self._values["compare"]), self._colours["compareColour"])]  # fmt: skip
+        dashed = [(at(self._values["own"]), self._colors["ownColor"]),
+                  (at(self._values["compare"]), self._colors["compareColor"])]  # fmt: skip
         self._image = painted(self._size(), ratio, at(self._values["values"]), h / 2, dashed,
-                              self._colours)  # fmt: skip
+                              self._colors)  # fmt: skip
         self.paints += 1
         self.update()
 

@@ -137,7 +137,7 @@ def test_a_pattern_reads_the_last_parts_of_the_path_and_a_token_never_takes_a_sl
     """A3.3: anchored over as many of the path's last parts as it describes, so an album's folder
     is read however deep it lies; a token holds no `/`."""
     p = "{albumartist}/{album}/{track} - {title}"
-    deep = "Electronic/Favourites/Lumen Drift/Tide Tables/04 - Moonpull.flac"
+    deep = "Electronic/Favorites/Lumen Drift/Tide Tables/04 - Moonpull.flac"
     assert read(p, deep) == {"albumartist": LD, "album": "Tide Tables", "track": 4,
                              "title": "Moonpull"}  # fmt: skip
     assert read(p, "Tide Tables/04 - Moonpull.flac") is None  # too shallow

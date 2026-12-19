@@ -333,7 +333,7 @@ class FindCovers(QObject):
                     continue
                 got = covers.best(client, asked_of(c, target), cancel)
                 if got.failure is not None:
-                    if got.failure.kind == http.CANCELLED:
+                    if got.failure.kind == http.CANCELED:
                         break
                     if got.failure.kind in STOPS:
                         self._ended.emit((ticket, got.failure.text))
@@ -504,7 +504,7 @@ class FindCovers(QObject):
             self._saved(songs)
         if self._history is not None:
             self._history.after_save(out)  # type: ignore[arg-type]
-        if not self._failed and not out.cancelled and not self._message:
+        if not self._failed and not out.canceled and not self._message:
             self.close()
         self.changed.emit()
 

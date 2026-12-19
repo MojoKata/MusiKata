@@ -579,7 +579,7 @@ Item {
                                     dialog.settings.set(row.modelData.key, text)
                                 }
                             }
-                            Grid {  // the colour palettes, a card each (R6.2.3)
+                            Grid {  // the color palettes, a card each (R6.2.3)
                                 id: cards
                                 visible: row.modelData.kind === "palette"
                                 columns: width >= 600 ? 6 : width >= 400 ? 4 : 3
@@ -596,7 +596,7 @@ Item {
                                         id: swatch
                                         required property var modelData
                                         readonly property bool chosen: modelData.value === row.modelData.value
-                                        readonly property var colours: Theme.dark ? modelData.dark : modelData.light
+                                        readonly property var colors: Theme.dark ? modelData.dark : modelData.light
                                         objectName: "palette_" + modelData.value
                                         width: (cards.width - (cards.columns - 1) * cards.spacing) / cards.columns
                                         height: 70
@@ -634,7 +634,7 @@ Item {
                                                     width: 2
                                                     height: 2 * Math.round(modelData * 15)
                                                     radius: 1
-                                                    color: index < swatch.colours.length ? swatch.colours[index] : Theme.borderStrong
+                                                    color: index < swatch.colors.length ? swatch.colors[index] : Theme.borderStrong
                                                 }
                                             }
                                         }

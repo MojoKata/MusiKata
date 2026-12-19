@@ -14,7 +14,7 @@ What each group holds:
   it (`measure`).
 - **Names that differ only in case or spacing** (`NAMES_ARTIST`, `NAMES_ALBUM`, `NAMES_GENRE`,
   R2.8, R9.5): an artist's (as artist or album artist) and an album's names whose `name_key` is the
-  same, each indexed with the name (`song.artist_nk`, `albumartist_nk`, and the normalised pair of
+  same, each indexed with the name (`song.artist_nk`, `albumartist_nk`, and the normalized pair of
   album artist and album, `album_nk`); genres as R9.5 groups them (genres.near_duplicates: its key
   sets punctuation and "&"/"and" aside too, and the user's own sames join).
 - **An album in one file** (`ONE_FILE`, A2.6): a single audio file of 20 minutes or more with a
@@ -120,7 +120,7 @@ def name_key(name: str | None) -> str | None:
 
 def album_pair(album: str | None, albumartist: str | None, artist: str | None) -> str | None:
     """An album's name as names that differ only in case or spacing share it: its album artist's
-    (else its artist's) key and its title's, the normalised pair (A2.6); None for a song on no
+    (else its artist's) key and its title's, the normalized pair (A2.6); None for a song on no
     album. Two artists' albums of one title are apart."""
     title = name_key(album)
     if title is None:

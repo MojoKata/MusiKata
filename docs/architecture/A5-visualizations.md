@@ -18,9 +18,9 @@ A5.3. **Drawing.** Both are custom Qt Quick items that build their geometry for 
 (`QSGGeometryNode`) instead of painting with `QPainter`, so drawing is done on the GPU and 60
 frames a second costs the CPU little more than the arithmetic of A5.2.
 
-- The waveform is one triangle-strip node, its vertices coloured (the played bars in the gradient,
-  the rest grey), rebuilt only when the size, the peaks or the play head's bar changes. One node,
-  not one per colour: PySide hands Qt only the node `updatePaintNode` returns, and a child node
+- The waveform is one triangle-strip node, its vertices colored (the played bars in the gradient,
+  the rest gray), rebuilt only when the size, the peaks or the play head's bar changes. One node,
+  not one per color: PySide hands Qt only the node `updatePaintNode` returns, and a child node
   made in Python stays Python's to delete, behind the render thread's back. Qt Quick's software
   renderer (offscreen, and where there is no GPU) draws no custom geometry, so there the same
   bars, square-ended, are painted into an image (`QPainter`) shown by one image node, as the
@@ -29,10 +29,10 @@ frames a second costs the CPU little more than the arithmetic of A5.2.
   every height made those regions of thousands of rectangles, copied for each node under them, so
   a frame of Now Playing took half a second and gigabytes.
 - The analyzer keeps the last N spectra (the speed of R11.3.1 sets N). Each frame it projects them
-  into a perspective landscape: depth scales a slice's width and height towards a vanishing
-  point and moves it up towards the horizon. Slices are drawn back to front, each as a filled
-  strip in the background colour (which hides what is behind it) under a line strip in its
-  colour, the colour stepping from cyan at the front to violet at the back. It too is one node: a
+  into a perspective landscape: depth scales a slice's width and height toward a vanishing
+  point and moves it up toward the horizon. Slices are drawn back to front, each as a filled
+  strip in the background color (which hides what is behind it) under a line strip in its
+  color, the color stepping from cyan at the front to violet at the back. It too is one node: a
   triangle strip of every slice, each line a thin band of triangles about its points (the scene
   graph draws lines one pixel wide at most). Where Qt Quick renders in software, the same slices
   are painted into an image (`QPainter`) shown by one image node, made at the first render: the
@@ -62,7 +62,7 @@ is never let go while its window lives, since PySide keeps its wrapper, so one m
 playing tile or row would be kept, about 45 KB each, every time a list made that row again or a
 page was opened. Lent to no cover, or with Now Playing over the lists, it is hidden, so it draws
 nothing and asks the ring for nothing (A5.5). Its bars there are black or white, the shade picked
-from the cover's thumbnail with its colour (R6.2.2), off the GUI thread and kept beside it, each
+from the cover's thumbnail with its color (R6.2.2), off the GUI thread and kept beside it, each
 bar over a halo a pixel wide in the other shade; where Qt Quick renders in software they are
 rectangle nodes made at its first draw, enough for every bar and its halo, since a node added
 later is placed without the item's place.
@@ -72,20 +72,20 @@ A5.7. **The radial analyzers** (R11.5) are one Qt Quick item, `Radial` (radialit
 `musikata_core.analysis.radial`, laid out each frame from the item's size and the ring's.
 
 - **What is drawn,** back to front: the middle's glow, a fan of triangles from the gradient's
-  middle colour at the centre out to nothing at the ring, its brightness from the loudness; a faint
+  middle color at the center out to nothing at the ring, its brightness from the loudness; a faint
   glow from the ring out to the curve, a pair of triangles a stretch of the curve, each in its
-  band's colour, fading outwards; the rays, a band each from just beyond the ring, low to high
-  clockwise from the top as the Disc's, in its colour along the gradient at 75 %; the curve, a
-  Catmull-Rom spline through the rays' distances from the centre, about 384 points round, never
-  inside the rays' starts, each stretch coloured from one ray's colour to the next's and drawn as
+  band's color, fading outwards; the rays, a band each from just beyond the ring, low to high
+  clockwise from the top as the Disc's, in its color along the gradient at 75 %; the curve, a
+  Catmull-Rom spline through the rays' distances from the center, about 384 points round, never
+  inside the rays' starts, each stretch colored from one ray's color to the next's and drawn as
   a band of triangles (the scene graph draws lines one pixel wide at most); and the ring's lines,
-  coloured round the ring from cyan at the top to pink at the foot, alike on both sides, so it has
+  colored round the ring from cyan at the top to pink at the foot, alike on both sides, so it has
   no seam. At 96 bands a frame is about 2,700 to 3,000 triangles, and its arithmetic about a
   millisecond (measured in tests/test_analysis_radial.py).
 - **The ring's size** is a fifth of the window's shorter side across (R11.5.1), in the
   interface's pixels so it is the same share at any Text size (R18.3), followed as the window is
-  resized, or given (the mini player's); it is centred in the item, which fills Now
-  Playing's view, so as the bar slides away the centre glides down with the view's middle while
+  resized, or given (the mini player's); it is centered in the item, which fills Now
+  Playing's view, so as the bar slides away the center glides down with the view's middle while
   the ring keeps its size, and a full band's ray reaches 6 % of the view's shorter side from its
   nearer edge. The mini player's four radial layouts (R15.3, M05) give it 72 bands and a square
   212 px across where the Disc's ring and rays are, its ring 90 px across, the rays ending by the
@@ -109,14 +109,14 @@ A5.7. **The radial analyzers** (R11.5) are one Qt Quick item, `Radial` (radialit
 - **The onset detector** (`Onsets`) is fed each frame the mean level of the bands under 150 Hz
   and the time; a ripple starts when that level is at least 0.15 and 0.1 (6 dB) above its
   average over the last second, and the last started 0.25 seconds ago or more. Each ring grows from
-  the centre out to the rays' starts, easing out, and fades over a second, then is dropped. Music
+  the center out to the rays' starts, easing out, and fades over a second, then is dropped. Music
   with no clear beat stays near its average and starts few rings or none, leaving only the
   middle's glow moving.
-- **One node.** As the Disc's (A5.3), everything is one geometry node of triangles coloured per
+- **One node.** As the Disc's (A5.3), everything is one geometry node of triangles colored per
   vertex, its vertices worked out on the GUI thread each frame; where Qt Quick renders in software
   the same parts are painted with `QPainter` into an image shown by one image node made at the
   first render: the middle's glow as a radial gradient, the glow out to the curve as a polygon a
-  band, the rays with round ends, the curve a line a band, each ring in 32 lines of its colours.
+  band, the rays with round ends, the curve a line a band, each ring in 32 lines of its colors.
 - **Frames** are the 3D analyzer's (R11.3.2, A5.5): the display's rate up to 60 a second, 30 when
   frames come late, nothing while hidden, minimized or paused. The tour's screens show a still
   moment of each ring round generated levels (`Motion.hold`), as nothing is heard while they are
@@ -133,7 +133,7 @@ N19 and M06 are drawn.
   second without a break moves the figure to its own; a frame where nothing leads starts the count
   again, and the figure holds. Each of the twelve figures is two of a free round plate's modes
   mixed, J_n(k r) cos(n θ) with k a little under J_n's m-th zero: Bessel's functions by their
-  integral, their zeros by a scan and bisection, each mode's values out from the centre made once.
+  integral, their zeros by a scan and bisection, each mode's values out from the center made once.
 - **Cycle pattern** (R11.6.5). Checked, the plate's figure is a `Cycle`'s instead of the music's:
   fed each frame's time, it moves C up to B and back down, 22 turns a round, each held Settings'
   Cymatic cycle (10, 15, 30 or 60 seconds), and the pitch classes aren't worked out at all. Its
@@ -151,7 +151,7 @@ N19 and M06 are drawn.
   as the inner. Each cell keeps the motion's size and the slope of its square, which the sand
   slides down; a grain reads the cell it is in (`take`, which is many times quicker than indexing
   by an array).
-- **The sand** (R11.6.2) is the draft's: each step a grain slides down the slope towards a still
+- **The sand** (R11.6.2) is the draft's: each step a grain slides down the slope toward a still
   line, pulled harder where the plate moves, and hops at random, harder where it moves more; 15 %
   of the grains hop three times as hard, so the lines stay sandy, with strays. The steps are 60 a
   second whatever the frame rate: a frame takes its time's steps, two at a time at most, the slide
@@ -163,8 +163,8 @@ N19 and M06 are drawn.
   uniform with a normal's spread, as many steps add up to a normal's and uniform numbers cost a
   quarter as much. A new figure moves nothing at once: the sand slides
   to its lines in about a second.
-- **The grains.** Now Playing's plate is 3/8 of the window's shorter side in radius, centred in
-  the view; its sand lives in a box the window's size round that centre, so as the bar slides away
+- **The grains.** Now Playing's plate is 3/8 of the window's shorter side in radius, centered in
+  the view; its sand lives in a box the window's size round that center, so as the bar slides away
   at rest (R11.4.2) the view grows over sand already there, and the grains are as many as the
   window's area asks at the sand's density, 0.085, 0.053 or 0.03 a square pixel for Fine, Medium
   and Coarse (54,000 at Medium in 1280 × 800, 48,000 of them in the view over the bar), their
@@ -181,14 +181,14 @@ N19 and M06 are drawn.
 - **The item**, `Cymatic` (cymaticitem.py), is the radial analyzers' twin (A5.7): `Paced` feeds it,
   so it draws, slows down and stops as the 3D analyzer does (R11.6.4), and Now Playing's fills the
   view under the card and the gear, as theirs does. Its plate's radius and its grains come from its
-  window's size in the interface's pixels (R18.3), its centre is the item's middle, and it clips
+  window's size in the interface's pixels (R18.3), its center is the item's middle, and it clips
   what it draws to itself, since its sand's box is the window's. Everything is one geometry node of
-  triangles coloured per vertex: the plate's glow (a fan in the gradient's middle colour fading out
+  triangles colored per vertex: the plate's glow (a fan in the gradient's middle color fading out
   to three quarters of the view's height, or the mini player's faint disc and its rim) and each
-  grain a square, two triangles, coloured by its angle round the centre, mirrored, from a palette
+  grain a square, two triangles, colored by its angle round the center, mirrored, from a palette
   of 64 shades a kind. The core writes the vertices in the node's own layout, x and y as floats and
-  the colour as one 32-bit word, premultiplied, so the item copies them in as they are: building a
-  frame's 54,000 squares that way takes about a millisecond, where squares and colours made apart
+  the color as one 32-bit word, premultiplied, so the item copies them in as they are: building a
+  frame's 54,000 squares that way takes about a millisecond, where squares and colors made apart
   and joined took half as long again. Where Qt Quick renders in software the glow is painted with `QPainter` and
   the grains are put into the image's pixels by the core (`splat`), each a square of whole pixels,
   as drawing 50,000 points one by one with `QPainter` from Python would take most of a second; the

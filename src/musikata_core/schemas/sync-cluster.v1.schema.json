@@ -51,7 +51,7 @@
           "order": {
             "type": "integer",
             "minimum": 0,
-            "description": "Its default colour's place in the palette (A8.19)"
+            "description": "Its default color's place in the palette (A8.19)"
           }
         },
         "required": [

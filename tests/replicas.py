@@ -296,7 +296,7 @@ class World:
         self._take(i, c.replica.scanned(scan))
 
     def value(self, i: int, kind: str, change: dict[str, Any]) -> None:
-        """Copy `i` logs a value kept beside the files (a setting, an exclusion, a colour, a
+        """Copy `i` logs a value kept beside the files (a setting, an exclusion, a color, a
         playlist's list), as its journal would, and writes it into its own store."""
         c = self.copy(i)
         r = c.replica
@@ -535,7 +535,7 @@ def _chains(keeper: MemoryKeeper) -> dict[str, list[logs.Entry]]:
 
 def _write(c: Copy, scope: str, key: str, value: Any) -> list[str]:
     """A value written into copy `c`'s store, as `folder.Values` writes it: an exclusion is a
-    .musikataignore made or taken away (`Copy.ignored`), which its scan then honours; a list or
+    .musikataignore made or taken away (`Copy.ignored`), which its scan then honors; a list or
     a rule rewrites its playlist's file (other bytes), named to be read again."""
     c.values[scope, key] = value
     if scope == merge.EXCLUDED:

@@ -1,12 +1,12 @@
-"""The colour palettes (R6.2.3, Settings › Appearance › Color palette, R13.8): for each, the
-colours MusiKata draws with that are its own, in the dark theme and the light: the visualizations'
+"""The color palettes (R6.2.3, Settings › Appearance › Color palette, R13.8): for each, the
+colors MusiKata draws with that are its own, in the dark theme and the light: the visualizations'
 gradient (`cyan`, `accent`, `pink`, named for Neon's), the progress, the accent's shades (links,
 what is behind a selection, the primary buttons and the words on them) and the Genres tiles' eight
-(R9.1); and its icon's three, the same in both themes. The greys, the states' colours, the stars and
+(R9.1); and its icon's three, the same in both themes. The grays, the states' colors, the stars and
 the covers' tints are no palette's: they stay Theme.qml's.
 
 Plain data: `of` gives a palette as Theme.qml takes it (its `palette`), `cards` the picker's cards.
-The colours were worked out from each palette's three and its progress, darker for the light theme,
+The colors were worked out from each palette's three and its progress, darker for the light theme,
 so that each pair the interface draws reads as R18.4 asks (tests/test_app_palettes.py checks them):
 a new palette is one more row here, its name in `musikata_core.settings.PALETTES`."""
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from musikata_core import settings
 
-# each theme's colours, in this order (the last, the words on the primary buttons, one for both
+# each theme's colors, in this order (the last, the words on the primary buttons, one for both
 # themes), then its Genres tiles' eight
 TOKENS = (
     "cyan", "accent", "pink", "progress", "accentHi", "accentSoft", "sel", "primaryA", "primaryB",
@@ -24,21 +24,21 @@ TOKENS = (
 )  # fmt: skip
 
 
-def _colours(text: str) -> list[str]:
+def _colors(text: str) -> list[str]:
     return [f"#{c}" for c in text.split()]
 
 
 def _palette(
     icon: str, dark: str, dark_tiles: str, light: str, light_tiles: str, ink: str = "ffffff"
 ) -> dict[str, Any]:
-    def look(colours: str, tiles: str) -> dict[str, Any]:
-        own = zip(TOKENS, _colours(f"{colours} {ink}"), strict=True)
-        return {**dict(own), "tiles": _colours(tiles)}
+    def look(colors: str, tiles: str) -> dict[str, Any]:
+        own = zip(TOKENS, _colors(f"{colors} {ink}"), strict=True)
+        return {**dict(own), "tiles": _colors(tiles)}
 
     return {
         "dark": look(dark, dark_tiles),
         "light": look(light, light_tiles),
-        "icon": _colours(icon),
+        "icon": _colors(icon),
     }
 
 
@@ -166,7 +166,7 @@ _PALETTES = {
         "2f3947 798598 45536c a67739 409462 3a69ba 9156ae ad4e51",
     ),
 }
-# each one's colours in words, its card's tooltip
+# each one's colors in words, its card's tooltip
 WORDS = {
     "ember": "Yellow, orange and red", "neon": "Cyan, violet and pink",
     "ocean": "Aqua, blue and indigo", "twilight": "Blue, indigo and purple",
@@ -199,17 +199,17 @@ BARS = (
 PLAYED = 16
 
 
-def blend(colours: list[str], at: float) -> str:
-    """The colour `at`, 0 to 1, of the visualizations' gradient through three, its middle at 0.6,
+def blend(colors: list[str], at: float) -> str:
+    """The color `at`, 0 to 1, of the visualizations' gradient through three, its middle at 0.6,
     as the waveform's is (waveitem)."""
-    (a, b), share = (colours[:2], at / 0.6) if at < 0.6 else (colours[1:], (at - 0.6) / 0.4)
+    (a, b), share = (colors[:2], at / 0.6) if at < 0.6 else (colors[1:], (at - 0.6) / 0.4)
     pairs = ((int(a[i : i + 2], 16), int(b[i : i + 2], 16)) for i in (1, 3, 5))
     return "#" + "".join(f"{round(x + (y - x) * share):02x}" for x, y in pairs)
 
 
 def cards() -> list[dict[str, Any]]:
-    """The picker's cards, in its order: each palette's value, its name, its colours in words
-    (the tooltip), and the colours of its small waveform's played bars in each theme."""
+    """The picker's cards, in its order: each palette's value, its name, its colors in words
+    (the tooltip), and the colors of its small waveform's played bars in each theme."""
     return [
         {
             "value": name,

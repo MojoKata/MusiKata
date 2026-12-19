@@ -282,7 +282,7 @@ def saved_text(outcome: Outcome[Any]) -> str:
     if outcome.refused:
         return outcome.refused
     done, failed = len(outcome.saved), len(outcome.failed)
-    if outcome.cancelled:
+    if outcome.canceled:
         whole = done + failed + len(outcome.left)
         return f"Saved {done:,} of {files_text(whole)}: canceled before the rest"
     if not failed:

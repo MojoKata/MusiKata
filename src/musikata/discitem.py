@@ -1,6 +1,6 @@
 """The mini player's Disc (R15.3, M01): around the cover drawn as a round disc, a ring whose arc in
-the `progress` colour shows how much of the song has played, and the spectrum of what is heard as
-short rays around the ring, low to high clockwise from the top, each in its colour along the
+the `progress` color shows how much of the song has played, and the spectrum of what is heard as
+short rays around the ring, low to high clockwise from the top, each in its color along the
 design tokens' gradient (R6.2).
 
 The spectrum is the cover's (spectrumitem.CoverSpectrum, which this item is): the bands of R11.3
@@ -12,7 +12,7 @@ cover's edge out to the rays' stubs) jumps to the time at that angle, clockwise 
 (`share_at`), and a drag scrubs round it; under the pointer it is HOT times as thick (`hot`).
 
 Its geometry is plain functions of its size, the levels and the progress (`rays`, `ring`, `arc`,
-`thick_lines`, `band`), drawn for the scene graph as one geometry node of triangles coloured per
+`thick_lines`, `band`), drawn for the scene graph as one geometry node of triangles colored per
 vertex (A5.3); Qt Quick's software renderer draws no custom geometry, so there the same rays and
 ring are painted into an image shown by one image node, as the analyzer's are (analyzeritem.py).
 Every length is the mockup's at DESIGN pixels across, scaled to the item's size."""
@@ -39,7 +39,7 @@ from PySide6.QtQuick import (
 )
 
 from .scaling import ratio_of
-from .spectrumitem import CoverSpectrum, bar_colours
+from .spectrumitem import CoverSpectrum, bar_colors
 from .waveitem import VERTEX, attributes, fill, premultiplied
 
 RAYS = 72  # the spectrum's rays around the ring (M01)
@@ -47,13 +47,13 @@ DESIGN = 212.0  # the mockup's width of what the item draws: the rays' reach on 
 COVER = 74.0  # the disc's radius, at DESIGN
 RING = 80.0  # the ring's radius
 RING_WIDTH = 3.0
-RAY_FROM = 87.0  # where a ray starts, out from the centre
+RAY_FROM = 87.0  # where a ray starts, out from the center
 RAY_STUB = 3.0  # a ray's length with nothing heard
 RAY_REACH = 16.0  # what a full band adds to it
 RAY_WIDTH = 2.2
 STEPS = 96  # the steps round a whole circle of the ring
 HOT = 1.8  # the ring's width under the pointer, against its own (M03's 5.5 against 3)
-GRAB = (COVER, RAY_FROM + RAY_STUB + 2.0)  # how far from the centre a press takes the ring
+GRAB = (COVER, RAY_FROM + RAY_STUB + 2.0)  # how far from the center a press takes the ring
 
 
 def scale(side: float) -> float:
@@ -67,13 +67,13 @@ def rays(levels: NDArray[np.float32], side: float) -> NDArray[np.float32]:
     count = len(levels)
     if not count or side <= 0:
         return np.zeros((0, 4), np.float32)
-    k, centre = scale(side), side / 2
+    k, center = scale(side), side / 2
     angles = -math.pi / 2 + np.arange(count) * (2 * math.pi / count)
     inner = RAY_FROM * k
     outer = inner + (RAY_STUB + np.clip(np.asarray(levels, np.float32), 0.0, 1.0) * RAY_REACH) * k
     cos, sin = np.cos(angles), np.sin(angles)
     return np.stack(
-        [centre + inner * cos, centre + inner * sin, centre + outer * cos, centre + outer * sin],
+        [center + inner * cos, center + inner * sin, center + outer * cos, center + outer * sin],
         axis=1,
     ).astype(np.float32)
 
@@ -93,9 +93,9 @@ def thick_lines(lines: NDArray[np.float32], width: float) -> NDArray[np.float32]
 
 
 def band(
-    centre: float, radius: float, width: float, start: float, sweep: float
+    center: float, radius: float, width: float, start: float, sweep: float
 ) -> NDArray[np.float32]:
-    """A ring's band `width` wide about `radius` round the centre (`centre`, `centre`), from the
+    """A ring's band `width` wide about `radius` round the center (`center`, `center`), from the
     angle `start` through `sweep` (radians, clockwise from the right, as the screen's y grows
     down) as triangles: six points a step, STEPS steps a whole circle."""
     if sweep <= 0 or radius <= 0 or width <= 0:
@@ -104,8 +104,8 @@ def band(
     angles = start + np.linspace(0.0, sweep, steps + 1)
     inner, outer = radius - width / 2, radius + width / 2
     cos, sin = np.cos(angles), np.sin(angles)
-    inside = np.stack([centre + inner * cos, centre + inner * sin], axis=1)
-    out = np.stack([centre + outer * cos, centre + outer * sin], axis=1)
+    inside = np.stack([center + inner * cos, center + inner * sin], axis=1)
+    out = np.stack([center + outer * cos, center + outer * sin], axis=1)
     quads = np.stack([inside[:-1], out[:-1], inside[1:], out[:-1], out[1:], inside[1:]], axis=1)
     return quads.reshape(-1, 2).astype(np.float32)
 
@@ -126,8 +126,8 @@ def arc(side: float, progress: float, thick: float = 1.0) -> NDArray[np.float32]
 def share_at(x: float, y: float, side: float) -> float:
     """The share of the way round the ring (0 to 1, clockwise from the top) at the point (`x`,
     `y`) of an item `side` pixels square: the song's time a press there seeks to."""
-    centre = side / 2
-    angle = math.atan2(x - centre, centre - y)  # 0 at the top, growing clockwise
+    center = side / 2
+    angle = math.atan2(x - center, center - y)  # 0 at the top, growing clockwise
     return (angle / (2 * math.pi)) % 1.0
 
 
@@ -143,14 +143,14 @@ def disc_vertices(
     levels: NDArray[np.float32],
     progress: float,
     side: float,
-    ray_colours: NDArray[np.uint8],
+    ray_colors: NDArray[np.uint8],
     track: QColor,
     done: QColor,
     thick: float = 1.0,
 ) -> NDArray[np.void]:
     """Everything the item draws as triangles (VERTEX rows, premultiplied): the ring's track in
     `track`, `thick` times its width, the arc played in `done` over it, and the rays, each in its
-    own of `ray_colours`."""
+    own of `ray_colors`."""
     k = scale(side)
     track_rgba = np.array([[track.red(), track.green(), track.blue(), track.alpha()]])
     done_rgba = np.array([[done.red(), done.green(), done.blue(), done.alpha()]])
@@ -158,7 +158,7 @@ def disc_vertices(
     lines = rays(levels, side)
     ray_points = thick_lines(lines, RAY_WIDTH * k)
     shown = np.hypot(lines[:, 2] - lines[:, 0], lines[:, 3] - lines[:, 1]) > 0
-    ray_rgba = np.repeat(ray_colours[: len(lines)][shown], 6, axis=0)
+    ray_rgba = np.repeat(ray_colors[: len(lines)][shown], 6, axis=0)
     count = sum(len(p) for p, _ in parts) + len(ray_points)
     out = np.zeros(count, VERTEX)
     at = 0
@@ -177,7 +177,7 @@ def painted(
     levels: NDArray[np.float32],
     progress: float,
     size: int,
-    ray_colours: NDArray[np.uint8],
+    ray_colors: NDArray[np.uint8],
     track: QColor,
     done: QColor,
     ratio: float,
@@ -190,12 +190,12 @@ def painted(
     image = QImage(pixels, pixels, QImage.Format.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(ratio)
     image.fill(Qt.GlobalColor.transparent)
-    k, centre = scale(size), size / 2
+    k, center = scale(size), size / 2
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setBrush(Qt.BrushStyle.NoBrush)
     radius = RING * k
-    box = QRectF(centre - radius, centre - radius, 2 * radius, 2 * radius)
+    box = QRectF(center - radius, center - radius, 2 * radius, 2 * radius)
     painter.setPen(QPen(track, RING_WIDTH * k * thick))
     painter.drawEllipse(box)
     if progress > 0:
@@ -203,7 +203,7 @@ def painted(
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawArc(box, 90 * 16, -round(max(0.0, min(1.0, progress)) * 360 * 16))
-    for (x0, y0, x1, y1), (r, g, b, a) in zip(rays(levels, size), ray_colours, strict=False):
+    for (x0, y0, x1, y1), (r, g, b, a) in zip(rays(levels, size), ray_colors, strict=False):
         pen = QPen(QColor(int(r), int(g), int(b), int(a)), RAY_WIDTH * k)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
@@ -214,8 +214,8 @@ def painted(
 
 class Disc(CoverSpectrum):
     """The Disc's ring and rays as QML places them (`Disc` of `import MusiKata`), a square item
-    centred on the cover: the spectrum of what `player` plays while `playing` and shown (as
-    CoverSpectrum's), RAYS rays coloured along `colours`, and the ring's `track` with the
+    centered on the cover: the spectrum of what `player` plays while `playing` and shown (as
+    CoverSpectrum's), RAYS rays colored along `colors`, and the ring's `track` with the
     `progress` (0 to 1) played in `done`, HOT times as thick while `hot` (under the pointer)."""
 
     progressChanged = Signal()
@@ -236,15 +236,15 @@ class Disc(CoverSpectrum):
             self.progressChanged.emit()
             self._reshape()
 
-    def _set_track(self, colour: QColor) -> None:
-        if QColor(colour) != self._track:
-            self._track = QColor(colour)
+    def _set_track(self, color: QColor) -> None:
+        if QColor(color) != self._track:
+            self._track = QColor(color)
             self.lookChanged.emit()
             self._reshape()
 
-    def _set_done(self, colour: QColor) -> None:
-        if QColor(colour) != self._done:
-            self._done = QColor(colour)
+    def _set_done(self, color: QColor) -> None:
+        if QColor(color) != self._done:
+            self._done = QColor(color)
             self.lookChanged.emit()
             self._reshape()
 
@@ -273,10 +273,10 @@ class Disc(CoverSpectrum):
     def _side(self) -> float:
         return min(self.width(), self.height())
 
-    def _ray_colours(self) -> NDArray[np.uint8]:
+    def _ray_colors(self) -> NDArray[np.uint8]:
         count = len(self._spectrum.levels)
-        if self._colours:
-            return bar_colours(count, self._colours)
+        if self._colors:
+            return bar_colors(count, self._colors)
         return np.full((count, 4), 255, np.uint8)
 
     def _reshape(self) -> None:
@@ -284,7 +284,7 @@ class Disc(CoverSpectrum):
         if not hasattr(self, "_disc"):  # CoverSpectrum's own making, before this one's
             return
         self._disc = disc_vertices(
-            self._spectrum.levels, self._progress, self._side(), self._ray_colours(),
+            self._spectrum.levels, self._progress, self._side(), self._ray_colors(),
             self._track, self._done, HOT if self._hot else 1.0,
         )  # fmt: skip
         self.update()
@@ -298,7 +298,7 @@ class Disc(CoverSpectrum):
         return self._disc_node(old)
 
     def _disc_node(self, old: QSGNode | None) -> QSGNode:
-        """One geometry node: the triangles, coloured per vertex."""
+        """One geometry node: the triangles, colored per vertex."""
         node = old if isinstance(old, QSGGeometryNode) else None
         if node is None:
             node = QSGGeometryNode()
@@ -316,7 +316,7 @@ class Disc(CoverSpectrum):
         each new image's texture replaces the last, which the node deletes."""
         node = old if isinstance(old, QSGImageNode) else window.createImageNode()
         side = max(1, math.ceil(self._side()))
-        image = painted(self._spectrum.levels, self._progress, side, self._ray_colours(),
+        image = painted(self._spectrum.levels, self._progress, side, self._ray_colors(),
                         self._track, self._done, ratio_of(window),
                         HOT if self._hot else 1.0)  # fmt: skip
         node.setTexture(window.createTextureFromImage(image))

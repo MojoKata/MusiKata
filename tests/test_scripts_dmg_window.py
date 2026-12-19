@@ -4,9 +4,9 @@ the help file's command against the Homebrew cask's.
 
 Why: the window is built and seen only on a Mac, where CI's macOS jobs build and check it and
 tier 3 looks at it. What can go wrong without a Mac (an icon or its name placed off the window,
-under the title bar's share of it or under Finder's path and status bars, or over another, a grey
+under the title bar's share of it or under Finder's path and status bars, or over another, a gray
 the names can't be read on, an arrow and "Drag" that don't stand out from it, anything more drawn
-on the grey, the help file's command drifting from the cask's, a page icon that fills its square
+on the gray, the help file's command drifting from the cask's, a page icon that fills its square
 and looks as large as the app's, the check passing a .dmg with no icons or one Spotlight indexes)
 is shown here, in milliseconds."""
 
@@ -94,17 +94,17 @@ def test_a_name_wider_than_its_icon_takes_two_lines_and_ends_below_them(monkeypa
     assert d.name_lines(d.APPLICATIONS) == 2
 
 
-def _luminance(colour):
+def _luminance(color):
     def channel(c):
         c /= 255
         return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
-    r, g, b = (channel(c) for c in _rgb(colour))
+    r, g, b = (channel(c) for c in _rgb(color))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
-def _rgb(colour):
-    return tuple(int(colour[i : i + 2], 16) for i in (1, 3, 5))
+def _rgb(color):
+    return tuple(int(color[i : i + 2], 16) for i in (1, 3, 5))
 
 
 def _contrast(a, b):
@@ -112,30 +112,30 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def test_black_names_read_on_the_grey_and_white_ones_would_too():
+def test_black_names_read_on_the_gray_and_white_ones_would_too():
     """Finder draws the names black over a background picture, even in Dark mode, where they were
-    unreadable on the dark background; on the grey black reaches 4.5:1 (WCAG's for text) and white,
+    unreadable on the dark background; on the gray black reaches 4.5:1 (WCAG's for text) and white,
     should Finder use it, 3:1."""
-    assert d.GREY == "#777c85"
-    assert _contrast(d.GREY, "#000000") >= 4.5
-    assert _contrast(d.GREY, "#ffffff") >= 3.0
-    assert round(_contrast(d.GREY, "#000000"), 1) == 5.0
-    assert round(_contrast(d.GREY, "#ffffff"), 1) == 4.2
+    assert d.GRAY == "#777c85"
+    assert _contrast(d.GRAY, "#000000") >= 4.5
+    assert _contrast(d.GRAY, "#ffffff") >= 3.0
+    assert round(_contrast(d.GRAY, "#000000"), 1) == 5.0
+    assert round(_contrast(d.GRAY, "#ffffff"), 1) == 4.2
 
 
-def test_drag_and_the_arrow_are_the_applications_folders_blue_darkened_to_3_to_1_on_the_grey():
-    """The accent purple was 1.5:1 on the grey. The word and the arrow take the folder's hue and
+def test_drag_and_the_arrow_are_the_applications_folders_blue_darkened_to_3_to_1_on_the_gray():
+    """The accent purple was 1.5:1 on the gray. The word and the arrow take the folder's hue and
     saturation, darker, and reach 3:1 (WCAG's for large bold text and for graphics)."""
     import colorsys
 
-    def hls(colour):
-        return colorsys.rgb_to_hls(*(c / 255 for c in _rgb(colour)))
+    def hls(color):
+        return colorsys.rgb_to_hls(*(c / 255 for c in _rgb(color)))
 
     (hue, light, sat), (folder_hue, folder_light, folder_sat) = hls(d.BLUE), hls(d.FOLDER_BLUE)
     assert abs(hue - folder_hue) * 360 < 1 and abs(sat - folder_sat) < 0.02
     assert light < folder_light
-    assert _contrast(d.BLUE, d.GREY) >= 3.0
-    assert round(_contrast(d.BLUE, d.GREY), 2) == 3.21
+    assert _contrast(d.BLUE, d.GRAY) >= 3.0
+    assert round(_contrast(d.BLUE, d.GRAY), 2) == 3.21
 
 
 # --- the pictures
@@ -152,9 +152,9 @@ def _pixels(image):
 
 
 @pytest.mark.parametrize("scale", [1, 2])
-def test_the_background_is_one_grey_with_only_drag_and_the_arrow_on_it(qapp, scale):
-    """No title line, bands, rule, gradient or glow: every pixel is the grey, the blue, or a mix of
-    the two where the word's and the arrow's edges are smoothed, and nothing but the grey is
+def test_the_background_is_one_gray_with_only_drag_and_the_arrow_on_it(qapp, scale):
+    """No title line, bands, rule, gradient or glow: every pixel is the gray, the blue, or a mix of
+    the two where the word's and the arrow's edges are smoothed, and nothing but the gray is
     drawn outside the word and the arrow."""
     import numpy as np
 
@@ -164,13 +164,13 @@ def test_the_background_is_one_grey_with_only_drag_and_the_arrow_on_it(qapp, sca
     # the bounds' full height, so it reaches the foot under any title bar
     assert (image.width(), image.height()) == (d.WINDOW[0] * scale, d.WINDOW[1] * scale)
     pixels = _pixels(image)
-    grey, blue = (np.array(_rgb(c), float) for c in (d.GREY, d.BLUE))
-    colours = np.unique(pixels)
-    px = np.stack([(colours >> 16) & 255, (colours >> 8) & 255, colours & 255], axis=1)
-    along = np.clip((px - grey) @ (blue - grey) / ((blue - grey) @ (blue - grey)), 0, 1)
-    assert np.abs(px - (grey + along[:, None] * (blue - grey))).max() <= 2
-    # what isn't the grey, in points: on the arrow, or in Drag's box above it
-    y, x = (np.argwhere(pixels != int(d.GREY[1:], 16)) / scale).T
+    gray, blue = (np.array(_rgb(c), float) for c in (d.GRAY, d.BLUE))
+    colors = np.unique(pixels)
+    px = np.stack([(colors >> 16) & 255, (colors >> 8) & 255, colors & 255], axis=1)
+    along = np.clip((px - gray) @ (blue - gray) / ((blue - gray) @ (blue - gray)), 0, 1)
+    assert np.abs(px - (gray + along[:, None] * (blue - gray))).max() <= 2
+    # what isn't the gray, in points: on the arrow, or in Drag's box above it
+    y, x = (np.argwhere(pixels != int(d.GRAY[1:], 16)) / scale).T
     start, tip = d.ARROW
     left, top, right, _ = d.word_box()
     on_arrow = (start - 3 <= x) & (x <= tip + 1) & (abs(y - d.TOP) <= 15)
@@ -181,11 +181,11 @@ def test_the_background_is_one_grey_with_only_drag_and_the_arrow_on_it(qapp, sca
     assert image.pixelColor(int(mid * scale), d.TOP * scale).name() == d.BLUE
     solid = pixels == int(d.BLUE[1:], 16)
     assert solid[: int((d.TOP - 14) * scale)].sum() > 20 * scale * scale
-    for name, (x, _) in d.PLACES.items():  # under each name, the grey
+    for name, (x, _) in d.PLACES.items():  # under each name, the gray
         under = d.name_foot(name) - d.NAME_LINE / 2
-        assert image.pixelColor(int(x * scale), int(under * scale)).name() == d.GREY, name
+        assert image.pixelColor(int(x * scale), int(under * scale)).name() == d.GRAY, name
     corner = image.pixelColor(2, image.height() - 2)
-    assert corner.alpha() == 255 and corner.name() == d.GREY
+    assert corner.alpha() == 255 and corner.name() == d.GRAY
     # 72 dots an inch at 1x, 144 at 2x: tiffutil pairs them into one Retina picture
     assert round(image.dotsPerMeterX() * 0.0254) == 72 * scale
 

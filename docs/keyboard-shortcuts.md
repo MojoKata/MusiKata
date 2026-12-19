@@ -137,7 +137,7 @@ cover.
 - **Windows:** through the System Media Transport Controls, so the media keys and the volume
   overlay's buttons work; the overlay seeks where the system offers it.
 - **macOS:** through Now Playing, so the media keys (F7, F8 and F9 on a Mac keyboard), Control
-  Centre's Now Playing work, seeking included.
+  Center's Now Playing work, seeking included.
 
 ## Keys Mac users expect
 

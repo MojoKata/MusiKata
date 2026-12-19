@@ -43,8 +43,8 @@ SENDS = ("Identifying by sound sends each file's audio fingerprint and length to
 SENT = ("Sent: each file's fingerprint and length to api.acoustid.org; release ids to"
         " musicbrainz.org")  # fmt: skip
 NO_KEY = "Identify by sound needs MusiKata's AcoustID key"  # a build whose constant is emptied
-NOT_RECOGNISED = "Not recognized"  # R16.6: left alone, never guessed
-NOT_LOOKED_UP = "Not looked up"  # cancelled, or a failure stopped the run, before it was reached
+NOT_RECOGNIZED = "Not recognized"  # R16.6: left alone, never guessed
+NOT_LOOKED_UP = "Not looked up"  # canceled, or a failure stopped the run, before it was reached
 NO_RELEASE = "Recognized, but no release of it could be had"
 NO_FPCALC = "no fpcalc"  # Failure.kind: fpcalc isn't there (fingerprint.MISSING)
 MIN_SCORE = 0.5  # AcoustID's score under which a result isn't taken: not recognized
@@ -130,13 +130,13 @@ def heard(
     told: Callable[[str], object] = lambda _: None,
 ) -> http.Result[Heard]:
     """What the file at `path` is (R16.6): fingerprinted by `fpcalc` (`run`), looked up on AcoustID
-    with `key`, its release fetched from MusicBrainz; a Heard with why when it isn't recognised,
+    with `key`, its release fetched from MusicBrainz; a Heard with why when it isn't recognized,
     can't be fingerprinted or no release of it can be had; or the lookup's failure (R16.7).
     `told` hears each step's words: "fingerprinting", then "asking"."""
     told("fingerprinting")
     made = fingerprint.made(path, fpcalc, run, cancel)
-    if made.cancelled:
-        return http.failed(http.CANCELLED, acoustid.HOST)
+    if made.canceled:
+        return http.failed(http.CANCELED, acoustid.HOST)
     if made.value is None:
         if fpcalc is None:
             return http.failed(NO_FPCALC, acoustid.HOST, made.why)
@@ -145,11 +145,11 @@ def heard(
     got = acoustid.lookup(client, made.value.fingerprint, made.value.length, cancel, key)
     if got.failure is not None:
         if got.failure.kind == http.NOT_FOUND:
-            return http.Result(Heard(why=NOT_RECOGNISED))
+            return http.Result(Heard(why=NOT_RECOGNIZED))
         return http.Result(failure=got.failure)
     pick = chosen(got.value or [])
     if pick is None:
-        return http.Result(Heard(why=NOT_RECOGNISED))
+        return http.Result(Heard(why=NOT_RECOGNIZED))
     score, recording = pick
     for candidate in ranked(recording)[:TRIED]:
         fetched = musicbrainz.release(client, candidate.id, cancel)
@@ -176,7 +176,7 @@ def identified(
 ) -> http.Failure | None:
     """Each file of `paths` identified in turn (`heard`), one after another, its Heard handed to
     `each` with its place, `told` hearing each step; the failure that stopped the run (R16.7:
-    cancelled, no fpcalc, a service that failed), or None when every file was looked at. Without
+    canceled, no fpcalc, a service that failed), or None when every file was looked at. Without
     an AcoustID key, or without fpcalc, nothing is sent."""
     if unavailable(key):
         return http.Failure(http.NO_KEY, acoustid.HOST, NO_KEY)
@@ -184,7 +184,7 @@ def identified(
         return http.Failure(NO_FPCALC, acoustid.HOST, fingerprint.MISSING)
     for i, path in enumerate(paths):
         if cancel.is_set():
-            return http.Failure(http.CANCELLED, acoustid.HOST)
+            return http.Failure(http.CANCELED, acoustid.HOST)
         got = heard(client, path, fpcalc, cancel, run, key, functools.partial(told, i))
         if got.failure is not None:
             return got.failure

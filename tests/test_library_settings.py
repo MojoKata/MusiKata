@@ -1185,7 +1185,7 @@ def test_the_equalizer_set_keeps_the_rest_of_the_file_and_what_it_doesnt_know(tm
     old = {
         **EQUALIZER,
         "later": 1,
-        "presets": [{**EQUALIZER["presets"][0], "colour": "red"}, EQUALIZER["presets"][1]],
+        "presets": [{**EQUALIZER["presets"][0], "color": "red"}, EQUALIZER["presets"][1]],
     }
     path.write_text(json.dumps({"format": 1, "equalizer": old, "appearance": {"lyrics": True}}))
     assert settings.set_equalizer(str(path), HOME, "PC", on=False)
@@ -1195,7 +1195,7 @@ def test_the_equalizer_set_keeps_the_rest_of_the_file_and_what_it_doesnt_know(tm
     assert settings.set_equalizer(str(path), HOME, "PC", presets=[*kept.presets, rock])
     doc = json.loads(path.read_text())
     assert doc["appearance"] == {"lyrics": True} and doc["equalizer"]["later"] == 1
-    assert doc["equalizer"]["presets"][0]["colour"] == "red"  # a preset's unknown field kept
+    assert doc["equalizer"]["presets"][0]["color"] == "red"  # a preset's unknown field kept
     with open(SCHEMA, encoding="utf-8") as f:
         jsonschema.validate(doc, json.load(f))
     again = settings.load(str(path), HOME).equalizer
@@ -1273,8 +1273,8 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"appearance": {"palette_since": "noon"}}, "appearance.palette_since isn't a time"),
         ({"appearance": {"palette_since": "2026-12-19T18:10:00"}}, "appearance.palette_since isn"),
         ({"appearance": {"tint": 1}}, "appearance.tint isn't true or false"),
-        ({"appearance": {"text_size": 70}}, "appearance.text_size isn't 80 to 200 per cent"),
-        ({"appearance": {"text_size": 210}}, "appearance.text_size isn't 80 to 200 per cent"),
+        ({"appearance": {"text_size": 70}}, "appearance.text_size isn't 80 to 200 percent"),
+        ({"appearance": {"text_size": 210}}, "appearance.text_size isn't 80 to 200 percent"),
         ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 80 to 200"),
         ({"appearance": {"text_size": True}}, "appearance.text_size isn't 80 to 200"),
         ({"appearance": {"reduce_motion": "sometimes"}}, "appearance.reduce_motion isn't"),

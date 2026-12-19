@@ -106,14 +106,14 @@ MAX_KIND = 64
 MAX_NAME = 255  # bytes of UTF-8: a display name, as the cluster's records cut it
 MAX_TIME = 32535215999999  # 3000-12-31 23:59:59.999 UTC, as the cluster's records allow
 
-# the kinds of A8.10
+# the kinds of A8.10, spelled as every log already written has them (`colour`, British)
 TAGS, FILE, REPLACE, OUTSIDE, MOVE, TRASH, MISSING = (
     "tags", "file", "replace", "outside", "move", "trash", "missing"
 )  # fmt: skip
 EXCLUDE, INCLUDE, RATING, DISMISS, RESTORE, SETTINGS = (
     "exclude", "include", "rating", "dismiss", "restore", "settings"
 )  # fmt: skip
-PLAYLIST, RULE, ALLOW, COLOUR, DIFFERS, SETTLE, UNSETTLE = (
+PLAYLIST, RULE, ALLOW, COLOR, DIFFERS, SETTLE, UNSETTLE = (
     "playlist", "rule", "allow", "colour", "differs", "settle", "unsettle"
 )  # fmt: skip
 FOUNDING, INTRODUCTION, REMOVAL, NAME = keys.FOUNDING, keys.INTRODUCTION, keys.REMOVAL, keys.NAME
@@ -121,7 +121,7 @@ CLUSTER_KINDS = frozenset({FOUNDING, INTRODUCTION, REMOVAL, NAME})  # each carri
 PLACING = frozenset({FILE, REPLACE, MOVE})  # each carries its author's display name
 KINDS = frozenset(
     {TAGS, FILE, REPLACE, OUTSIDE, MOVE, TRASH, MISSING, EXCLUDE, INCLUDE, RATING, DISMISS}
-    | {RESTORE, SETTINGS, PLAYLIST, RULE, ALLOW, COLOUR, DIFFERS, SETTLE, UNSETTLE}
+    | {RESTORE, SETTINGS, PLAYLIST, RULE, ALLOW, COLOR, DIFFERS, SETTLE, UNSETTLE}
     | CLUSTER_KINDS
 )
 

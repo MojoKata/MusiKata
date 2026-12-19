@@ -199,8 +199,8 @@ def largest_boost(bands: Sequence[Band], rate: int) -> float:
     top = rate / 2
     steps = math.ceil(PROBE_STEPS * math.log2(top / 10))
     grid = 10 * 2 ** (np.arange(steps + 1) / PROBE_STEPS)
-    centres = [min(b.freq, 0.49 * rate) for b in bands]
-    probe = np.concatenate([[0.0], np.minimum(grid, top), centres])
+    centers = [min(b.freq, 0.49 * rate) for b in bands]
+    probe = np.concatenate([[0.0], np.minimum(grid, top), centers])
     return float(curve_db(bands, probe, rate).max())
 
 

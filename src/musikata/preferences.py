@@ -694,7 +694,7 @@ class Preferences(QObject):
     """The Settings dialog's bridge (R13): open or not, the group chosen, its rows (`rows_of`),
     the pill saying which file (R13.9) and the group's note, the Genre list's sheet (R9.6), and
     the theme shown (`dark`, R6.2) with ⋮'s theme items (R6.6). `system` says the system's
-    colour scheme ("dark", "light" or "": unknown), read again when `systemChanged` is called.
+    color scheme ("dark", "light" or "": unknown), read again when `systemChanged` is called.
     While the palette rotates (R6.2.4) it looks at the `clock`, in `zone` (None: the computer's),
     as each hour turns and gives the theme the palette whose turn it is. With no music folder
     (the first start's, R13.1) it opens at General, and a folder's group says it waits for one
@@ -973,7 +973,7 @@ class Preferences(QObject):
 
     @Slot()
     def systemChanged(self) -> None:  # noqa: N802
-        """The system's colour scheme changed: Match system follows it."""
+        """The system's color scheme changed: Match system follows it."""
         self._redo()
 
     def go(self, step: Mapping[str, Any]) -> None:

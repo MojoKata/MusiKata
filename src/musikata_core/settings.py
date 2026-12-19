@@ -92,8 +92,8 @@ ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
 THEMES = ("system", "dark", "light")  # R6.2, R13.8: Match system the default
-# R6.2.3, R13.8: the colour palettes, in the picker's order (those of one hue as the rainbow has
-# them, red to violet), and the default (musikata.palettes has their colours)
+# R6.2.3, R13.8: the color palettes, in the picker's order (those of one hue as the rainbow has
+# them, red to violet), and the default (musikata.palettes has their colors)
 PALETTES = (
     "ember", "neon", "ocean", "twilight", "aurora", "forest", "volt", "brass", "sunset",
     "ruby", "tangerine", "citrine", "emerald", "cobalt", "iris", "amethyst", "mono",
@@ -104,7 +104,7 @@ PALETTE_ROTATES = ("never", "hourly", "daily")
 PALETTE_ROTATE = "never"
 PALETTE_NEXTS = ("random", "cycle")
 PALETTE_NEXT = "random"
-TEXT_SIZES = (80, 200)  # R18.3, R13.8: the text size in per cent, at least and at most
+TEXT_SIZES = (80, 200)  # R18.3, R13.8: the text size in percent, at least and at most
 # its steps, as a browser's zoom has them (#143): the zoom keys step through them and Settings
 # offers them; a value kept between two (an older MusiKata's 120, a hand edit) is read as the
 # nearest
@@ -297,7 +297,7 @@ def _choice(
 
 
 def nearest_text_step(size: int) -> int:
-    """The Text size step (TEXT_STEPS) nearest `size`, in per cent: an older MusiKata's 120 is
+    """The Text size step (TEXT_STEPS) nearest `size`, in percent: an older MusiKata's 120 is
     125, 130 is 125 and 140 is 150; of two as near, the smaller."""
     return min(TEXT_STEPS, key=lambda step: (abs(step - size), step))
 
@@ -396,7 +396,7 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     size = _whole(value.get("text_size", default.text_size), *TEXT_SIZES)
     if size is None:
         problems.append(
-            f"appearance.text_size isn't {TEXT_SIZES[0]} to {TEXT_SIZES[1]} per cent:"
+            f"appearance.text_size isn't {TEXT_SIZES[0]} to {TEXT_SIZES[1]} percent:"
             f" {value.get('text_size')!r}; {default.text_size}"
         )
         size = default.text_size

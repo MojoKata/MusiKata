@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 from musikata_core.sync import cluster, keys, pairing, room, session, wire
 from musikata_core.sync.pairing import (
     BUSY,
-    CANCELLED,
+    CANCELED,
     CROSSED,
     INSTEAD,
     PAIRED,
@@ -507,7 +507,7 @@ def test_every_message_at_every_step_and_twice(stage, kind, side):
 
 @pytest.mark.parametrize("side", ["a", "b"])
 @pytest.mark.parametrize("stage", STAGES)
-@pytest.mark.parametrize("reason", [CANCELLED, session.LOST, "a reason from a newer version"])
+@pytest.mark.parametrize("reason", [CANCELED, session.LOST, "a reason from a newer version"])
 def test_a_bye_at_every_step_on_both_sides_ends_it_and_writes_nothing(stage, side, reason):
     """Shapes: `bye` (the session's close, told to the pairing) at every step on both sides: the
     pairing ends with the other's reason, writing nothing; once paired, it stays paired."""
@@ -665,14 +665,14 @@ def test_cancel_from_either_side_ends_both(side, stage):
     duo.p[side].cancel()
     other = "b" if side == "a" else "a"
     duo.p[other].closed(duo.p[side].ended, True)
-    assert duo.p[side].ended == CANCELLED and pairing.ended_text(duo.p[side].ending, "X") is None
+    assert duo.p[side].ended == CANCELED and pairing.ended_text(duo.p[side].ending, "X") is None
     name = "Laptop" if other == "b" else "Desktop"
     assert pairing.ended_text(duo.p[other].ending, name) == (
         f"{name} canceled",
         "Nothing changed.",
     )
     duo.p[side].cancel()  # again: nothing
-    assert duo.p[side].ended == CANCELLED
+    assert duo.p[side].ended == CANCELED
 
 
 def cut_at(n):
@@ -970,7 +970,7 @@ def test_a_listener_answers_busy_and_crossed_without_a_commit():
     assert pairing.ended_text(p.ending, "Desktop") is None
 
 
-def test_a_request_cancelled_is_ignored_and_paired_frees_the_next():
+def test_a_request_canceled_is_ignored_and_paired_frees_the_next():
     r = Requests(B_ID, Clock())
     duo = Duo(requests=r).begin()
     duo.b.cancel()
@@ -1152,8 +1152,8 @@ def test_a_cancel_reaches_the_other_through_the_sessions_tick():
     pipe = Pipe(facts(A_ID), facts(B_ID)).start()
     pipe.b.cancel()
     pipe.run("b", pipe.sb.tick())
-    assert pipe.sent["b"][-1] == {"type": "bye", "reason": CANCELLED}
-    assert pipe.a.ending == Ending(CANCELLED, True, True)
+    assert pipe.sent["b"][-1] == {"type": "bye", "reason": CANCELED}
+    assert pipe.a.ending == Ending(CANCELED, True, True)
 
 
 def test_the_minute_closes_the_session_through_its_tick():
@@ -1499,7 +1499,7 @@ def test_the_picked_computers_call_back_is_kept_in_the_panels_place_once():
 @pytest.mark.parametrize(
     ("reason", "believed"),
     [
-        (WORDS, True), (CANCELLED, True), (UNANSWERED, True), (CROSSED, True),
+        (WORDS, True), (CANCELED, True), (UNANSWERED, True), (CROSSED, True),
         (PAIRED, False), (pairing.NO_ROOM, False), (pairing.ANOTHER_LIBRARY, False),
         (pairing.ANOTHER_CLUSTER, False), (BUSY, False), (pairing.REMOVED, False),
         (pairing.NOT_PAIRED, False), (pairing.BAD_RECORDS, False), (session.LOST, True),
@@ -1534,7 +1534,7 @@ def test_after_both_confirmed_only_the_steps_refusals_are_believed():
 
 def test_cancel_in_the_panel_on_a_crossing_kept_in_its_place_ignores_no_one():
     """t07 item 3: the panel on Desktop, Desktop's call crossing and kept in its place (INSTEAD);
-    Cancel there is this computer's own pairing cancelled, not a request from Desktop: Desktop's
+    Cancel there is this computer's own pairing canceled, not a request from Desktop: Desktop's
     key isn't ignored for 30 minutes."""
     clock = Clock()
     r = Requests("ffffffff-0000-4000-8000-000000000001", clock)
@@ -1544,7 +1544,7 @@ def test_cancel_in_the_panel_on_a_crossing_kept_in_its_place_ignores_no_one():
     p.begin(False, A_KEY, B_KEY.public, B_ID)
     assert p.instead and p.shown
     p.cancel()
-    assert not r.ignoring(fp(B_KEY)) and r.open is None and p.ended == CANCELLED
+    assert not r.ignoring(fp(B_KEY)) and r.open is None and p.ended == CANCELED
 
 
 def test_once_the_introducer_kept_the_introduction_its_ending_says_so():
@@ -1624,7 +1624,7 @@ def test_the_back_off_is_reset_by_the_person_here_or_a_pairing_completed(by):
         (lambda p: p.closed(session.LOST, False), True),  # dropped, cut
         (lambda p: p.closed(session.MALFORMED, False), True),
         (lambda p: p.closed(session.OUT_OF_STEP, True), True),
-        (lambda p: p.closed(CANCELLED, True), True),  # the other's Cancel: not the person here
+        (lambda p: p.closed(CANCELED, True), True),  # the other's Cancel: not the person here
         (lambda p: p.cancel(), False),  # the person here
         (lambda p: p.drop(BUSY), False),  # Find computers here
         (lambda p: p.drop(CROSSED), False),
@@ -1876,7 +1876,7 @@ def test_the_picked_computer_gets_through_whatever_is_ignored_or_held_back(held)
     elif held == "key ignored":
         r.ask(fp(A_KEY), LOW_ID, "192.168.1.41:50000")
         r.cancel(fp(A_KEY), "192.168.1.41:50000")
-    elif held == "address ignored":  # another key, from the laptop's address, cancelled
+    elif held == "address ignored":  # another key, from the laptop's address, canceled
         r.ask(fp(M_KEY), C_ID, "192.168.1.41:61234")
         r.cancel(fp(M_KEY), "192.168.1.41:61234")
     r.pick(fp(A_KEY))
@@ -1888,7 +1888,7 @@ def test_the_picked_computer_gets_through_whatever_is_ignored_or_held_back(held)
 
 
 def test_find_computers_forgets_what_cancel_ignored():
-    """b02 item 2: a request from the laptop's address under another key, cancelled: the real
+    """b02 item 2: a request from the laptop's address under another key, canceled: the real
     laptop was busy for 30 minutes, even after Find computers; Find computers now forgets it."""
     r, clock = a_requests()
     r.ask(fp(M_KEY), C_ID, "192.168.1.41:61234")

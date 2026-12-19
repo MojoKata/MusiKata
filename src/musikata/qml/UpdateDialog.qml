@@ -16,8 +16,8 @@ Item {
     readonly property real pad: 28
     readonly property bool failed: dialog.updates.state === "failed"
     visible: dialog.updates.opened
-    // rich text takes no link colour from its Text: the notes are made in the theme's
-    Binding { target: dialog.updates; property: "linkColour"; value: String(Theme.accentHi) }
+    // rich text takes no link color from its Text: the notes are made in the theme's
+    Binding { target: dialog.updates; property: "linkColor"; value: String(Theme.accentHi) }
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
     Scrim { }  // the window behind, dimmed and out of reach

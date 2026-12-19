@@ -26,18 +26,18 @@ at 150 % (960 × 600 at 150 %, 1280 × 800 at 200 %). Ctrl++ and Ctrl+- (Cmd on 
 the next of R13.8's steps up and down, and Ctrl+0 sets it back to 100 %, in the main window and
 the first start's. At every Text size, what the pointer hovers and clicks is what is drawn under it.
 
-R18.4. **Contrast and colour.** Text is at least 4.5:1 against what it is drawn on, and large text,
+R18.4. **Contrast and color.** Text is at least 4.5:1 against what it is drawn on, and large text,
 icons and the lines that bound controls at least 3:1 (WCAG 2.2 AA), in both themes; a test checks
 every text token against every surface it is used on (R6.2), in every palette (R6.2.3). What is
-drawn in a palette's own colours is held to less, so that each keeps its hue: links and other text
-in the accent's colours, and the words on the primary buttons, at least 3:1, under WCAG AA's 4.5:1
+drawn in a palette's own colors is held to less, so that each keeps its hue: links and other text
+in the accent's colors, and the words on the primary buttons, at least 3:1, under WCAG AA's 4.5:1
 for text of their size; the visualizations' gradient and the progress at least 2:1 on the window.
 Two marks on the accent are the exception, near white in the dark theme as a slider's thumb is: the
 knob of a switch that is on and the number on the equalizer's chosen band (#218); on an accent too
 bright for white (Citrine's) both are dark, as the words on its primary buttons are. Nothing is told
-by colour alone: chips carry an icon and a word, path-match dots (R2.9.5) have a tooltip and are in
+by color alone: chips carry an icon and a word, path-match dots (R2.9.5) have a tooltip and are in
 the folder's accessible name, and old and new values in previews (R3.7) are struck through and
-labelled, not only red and green.
+labeled, not only red and green.
 
 R18.5. **Motion.** **Reduce motion** (R13.8) follows the system's setting by default. On, views
 change without sliding or fading, lyrics jump to the current line instead of scrolling (R17.2),

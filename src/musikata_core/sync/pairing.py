@@ -87,7 +87,7 @@ MOST_RECORD_BYTES = 8 << 20
 # why a pairing ended: the reason its connection closes with, the same on both sides
 PAIRED = "paired"
 WORDS = "words didn't match"
-CANCELLED = "cancelled"
+CANCELED = "cancelled"  # sent as it always was, British: an older version knows no other
 UNANSWERED = "unanswered"
 BUSY = "busy"
 CROSSED = "crossed"
@@ -270,7 +270,7 @@ def words(
 
 # the reasons of the pairing's own a bye may give, beside the session's (lost, malformed, …)
 _SAID = frozenset(
-    {PAIRED, WORDS, CANCELLED, UNANSWERED, BUSY, CROSSED, ANOTHER_CLUSTER, ANOTHER_LIBRARY,
+    {PAIRED, WORDS, CANCELED, UNANSWERED, BUSY, CROSSED, ANOTHER_CLUSTER, ANOTHER_LIBRARY,
      NO_ROOM, BAD_RECORDS, REMOVED, THIS_COMPUTER, NOT_PAIRED, NEW_KEY}
 )  # fmt: skip
 
@@ -485,11 +485,11 @@ class Pairing:
         introducer's refusals (to the newcomer) and the newcomer's of the records (to the
         introducer). Never an outcome's (each side works it out itself) nor "paired"."""
         if self.stage is Stage.EXCHANGING:
-            said = {CANCELLED}
+            said = {CANCELED}
             if self.outcome is not None and self.outcome.caller_introduces is not None:
                 said |= {BAD_RECORDS} if self.introducing else {REMOVED, NEW_KEY}
             return frozenset(said)
-        said = {WORDS, CANCELLED, UNANSWERED, CROSSED}
+        said = {WORDS, CANCELED, UNANSWERED, CROSSED}
         if self.calling:
             said.add(BUSY)
         return frozenset(said)
@@ -527,7 +527,7 @@ class Pairing:
             # a request's Cancel ignores its caller; the panel's, on a crossing kept in its
             # place, is this computer's own pairing with the computer its user picked
             self.requests.cancel(keys.fingerprint(self.other_key), self.address)
-        self._end(CANCELLED)
+        self._end(CANCELED)
 
     def unkept(self, detail: str = "", reason: str = NOT_KEPT) -> None:
         """What this side was to keep (the introducer's records before it sends them, the
@@ -775,7 +775,7 @@ class Pairing:
         )
         before, self.stage = self.stage, Stage.ENDED
         # a request ended before its words were confirmed, not by the person here: back off
-        ours = not by_other and reason in (CANCELLED, BUSY, CROSSED, NOT_KEPT)
+        ours = not by_other and reason in (CANCELED, BUSY, CROSSED, NOT_KEPT)
         if self.shown and before is not Stage.EXCHANGING and not ours and self.requests:
             self.requests.aborted()
         self._release()
@@ -813,7 +813,7 @@ class Request:
 class Requests:
     """This computer's rules for the `pair` calls it answers (A8.8), on its monotonic clock. The app
     tells it when its panel is on a pick (`pick`); each listening pairing asks it (`ask`) once the
-    caller's key is proved, and tells it when its request ends or is cancelled: the one request
+    caller's key is proved, and tells it when its request ends or is canceled: the one request
     is held until its pairing ends (its own minutes close it)."""
 
     def __init__(self, computer: str, clock: Clock) -> None:
@@ -1118,7 +1118,7 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         return None
     if reason == WORDS:
         return "The words didn't match", "Nothing changed. Pair again for new words."
-    if reason == CANCELLED:
+    if reason == CANCELED:
         return (f"{name} canceled", _NOTHING) if e.by_other else None
     if reason == UNANSWERED:  # the side that never pressed Pair just closes
         unpressed_request = not e.calling and not e.pressed

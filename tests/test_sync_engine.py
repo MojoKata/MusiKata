@@ -125,7 +125,7 @@ def test_a_key_made_again_since_is_out_with_the_cluster_its_id_was_in():
     assert not engine.needs_new_key(r, new)
 
 
-def test_the_copies_are_listed_by_their_colours_order_this_computer_marked():
+def test_the_copies_are_listed_by_their_colors_order_this_computer_marked():
     r = chain("Laptop", "Media")
     got = engine.members_of(r, IDS["Laptop"].upper())
     assert [(m.name, m.order, m.this) for m in got] == [
@@ -283,7 +283,7 @@ def test_an_ended_pairing_shows_why_or_nothing_and_a_name_before_its_commit():
     a, b, clock = piped()
     b.cancel()
     assert engine.shown(b, False, "x").over and engine.shown(b, False, "x").lines == ()
-    a.closed(pairing.CANCELLED, True)
+    a.closed(pairing.CANCELED, True)
     assert engine.shown(a, True, "x").lines == ("Laptop canceled", "Nothing changed.")
     fresh = pairing.Pairing(session.Me(IDS["Studio"], "Studio", KEYS["Studio"]), clock,
                             lambda: None)  # fmt: skip

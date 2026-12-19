@@ -41,16 +41,16 @@ def test_the_notices_are_found_where_each_build_carries_them(tmp_path):
     assert about.notices_file(os.path.join(ROOT, "src")) == ""
 
 
-def test_the_facts_are_the_version_the_licence_the_page_and_what_the_build_carries(tmp_path):
+def test_the_facts_are_the_version_the_license_the_page_and_what_the_build_carries(tmp_path):
     packages = tmp_path / "usr" / "lib" / "musikata"
     packages.mkdir(parents=True)
     bare = about.facts_of(str(packages))
-    assert bare == about.Facts(__version__, about.LICENCE, MUSIKATA_REPO, "", "")
+    assert bare == about.Facts(__version__, about.LICENSE, MUSIKATA_REPO, "", "")
     with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as f:
         assert "GNU GENERAL PUBLIC LICENSE" in f.read(200)
     with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
         assert 'license = "GPL-3.0-or-later"' in f.read()
-    assert about.LICENCE == "GNU General Public License, version 3 or later"
+    assert about.LICENSE == "GNU General Public License, version 3 or later"
     v4 = bytes([4]) + b"a key"
     packet = bytes([0xC6, len(v4)]) + v4
     armored = (
@@ -81,7 +81,7 @@ def test_an_address_is_shown_without_its_scheme():
 
 def test_the_bridge_opens_closes_and_opens_the_page_the_notices_and_quits(qapp):
     opened, quits = [], []
-    facts = about.Facts("1.2.3", about.LICENCE, MUSIKATA_REPO, FPR, "/opt/notices.txt")
+    facts = about.Facts("1.2.3", about.LICENSE, MUSIKATA_REPO, FPR, "/opt/notices.txt")
     a = about.About(facts, open_url=opened.append, quit=lambda: quits.append(1))
     seen = []
     a.changed.connect(lambda: seen.append(a.property("opened")))
@@ -90,7 +90,7 @@ def test_the_bridge_opens_closes_and_opens_the_page_the_notices_and_quits(qapp):
     a.open()
     assert a.property("opened") is True and seen == [True]
     assert a.property("version") == "Version 1.2.3" and a.property("fingerprint") == FPR
-    assert a.property("licence") == about.LICENCE
+    assert a.property("license") == about.LICENSE
     assert a.property("page") == "github.com/MojoKata/MusiKata"
     assert a.property("noticesLater") == ""
     a.openPage()
@@ -106,7 +106,7 @@ def test_the_bridge_opens_closes_and_opens_the_page_the_notices_and_quits(qapp):
     a.go({"view": "albums"})
     assert a.property("opened") is False
     bare = about.About(
-        about.Facts("1", about.LICENCE, MUSIKATA_REPO, "", ""), open_url=opened.append
+        about.Facts("1", about.LICENSE, MUSIKATA_REPO, "", ""), open_url=opened.append
     )
     bare.openNotices()  # none: nothing opened
     assert len(opened) == 2 and bare.property("noticesLater") == about.NO_NOTICES
@@ -139,7 +139,7 @@ def test_the_more_menu_offers_about_and_quit_where_r6_6_puts_them_and_ctrl_q_qui
 @pytest.fixture
 def shell(tmp_path, qapp, monkeypatch):
     def facts(packages=None):
-        return about.Facts(__version__, about.LICENCE, MUSIKATA_REPO, FPR, "/opt/notices.txt")
+        return about.Facts(__version__, about.LICENSE, MUSIKATA_REPO, FPR, "/opt/notices.txt")
 
     monkeypatch.setattr(app, "facts_of", facts)
     root = tmp_path / "Music"

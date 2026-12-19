@@ -64,5 +64,5 @@ def continued(samples: Block, n: int, fit: int = FIT, order: int = ORDER) -> Blo
 
 
 def preceding(samples: Block, n: int, fit: int = FIT, order: int = ORDER) -> Block:
-    """`n` frames that plausibly come before `samples`: `continued` run backwards in time."""
+    """`n` frames that plausibly come before `samples`: `continued` run backward in time."""
     return continued(samples[::-1], n, fit, order)[::-1].copy()

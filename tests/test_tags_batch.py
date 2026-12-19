@@ -1,9 +1,9 @@
 """A save of many files (src/musikata_core/tags/batch.py; R4.7): each written in turn, progress
-after each, cancellable between files, and the files that failed listed at the end with why, the
+after each, cancelable between files, and the files that failed listed at the end with why, the
 rest saved.
 
 Why: the batch is plain logic over the writer it is given, so every way a save of a hundred files
-can go (one read-only, one in use, cancelled halfway) is shown here with a writer that writes
+can go (one read-only, one in use, canceled halfway) is shown here with a writer that writes
 nothing, in milliseconds."""
 
 import threading
@@ -24,7 +24,7 @@ def test_each_file_is_written_in_turn_with_progress_after_each():
     assert written == [j.path for j in JOBS]
     assert out.saved == [j.path.upper() for j in JOBS]
     assert progress == [(n, 5, f"A/{n}.flac") for n in range(1, 6)]
-    assert (out.failed, out.cancelled, out.left, out.retry()) == ([], False, [], [])
+    assert (out.failed, out.canceled, out.left, out.retry()) == ([], False, [], [])
 
 
 def test_the_files_that_fail_are_listed_with_why_and_the_others_saved():
@@ -46,7 +46,7 @@ def test_the_files_that_fail_are_listed_with_why_and_the_others_saved():
     assert out.retry() == [JOBS[1], JOBS[3]]
 
 
-def test_cancelled_it_stops_before_the_next_file_never_inside_one():
+def test_canceled_it_stops_before_the_next_file_never_inside_one():
     written, batches = [], []
 
     def write(job):
@@ -59,7 +59,7 @@ def test_cancelled_it_stops_before_the_next_file_never_inside_one():
     batches.append(batch)
     out = batch.run()
     assert written == ["A/1.flac", "A/2.flac"] and out.saved == written
-    assert out.cancelled and batch.cancelled and out.left == JOBS[2:]
+    assert out.canceled and batch.canceled and out.left == JOBS[2:]
 
 
 def test_it_runs_off_the_calling_thread_and_a_cancel_from_another_stops_it():
@@ -82,9 +82,9 @@ def test_it_runs_off_the_calling_thread_and_a_cancel_from_another_stops_it():
         go_on.set()
         out = future.result(WAIT_S)
     assert threading.current_thread() not in threads
-    assert out.saved == ["A/1.flac"] and out.cancelled and out.left == JOBS[1:]
+    assert out.saved == ["A/1.flac"] and out.canceled and out.left == JOBS[1:]
 
 
 def test_an_empty_batch_saves_nothing():
     out = Batch([], lambda job: job).run()
-    assert (out.saved, out.failed, out.cancelled) == ([], [], False)
+    assert (out.saved, out.failed, out.canceled) == ([], [], False)

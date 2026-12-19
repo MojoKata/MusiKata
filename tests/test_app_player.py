@@ -850,7 +850,7 @@ def test_double_clicking_a_song_plays_it_and_marks_its_row(tmp_path, qtbot, null
         def drawn():  # the rows' delegates, made as the list is laid out
             return [r.property("path") for r in rows.property("contentItem").childItems()]
 
-        def title_colour(path):
+        def title_color(path):
             row = next(r for r in rows.property("contentItem").childItems()
                        if r.property("path") == path)  # fmt: skip
             title = row.property("title")
@@ -865,10 +865,10 @@ def test_double_clicking_a_song_plays_it_and_marks_its_row(tmp_path, qtbot, null
         songs = shell.library.songs
         assert [songs.data(songs.index(i), models.PLAYING) for i in (0, 1)] == [False, True]
         qtbot.waitUntil(
-            lambda: title_colour("b.flac") == palettes.of(settings.PALETTE)["dark"]["accentHi"],
+            lambda: title_color("b.flac") == palettes.of(settings.PALETTE)["dark"]["accentHi"],
             timeout=WAIT,
         )  # accentHi
-        assert title_colour("a.flac") == "#eceef4"  # text
+        assert title_color("a.flac") == "#eceef4"  # text
     finally:
         shell.close()
     assert tone.closed == tone.opened

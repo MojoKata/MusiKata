@@ -244,7 +244,7 @@ def test_a_window_is_scaled_at_once_and_follows_its_resizes(window, qtbot):
 
 
 def test_the_popups_overlay_stays_at_the_contents_corner(window, qtbot):
-    """Qt centres the overlay on the window's size, which a scaled content no longer has: popups
+    """Qt centers the overlay on the window's size, which a scaled content no longer has: popups
     would open off the window."""
     qtbot.waitExposed(window, timeout=WAIT)
     zoom = scaling.Zoom(150)

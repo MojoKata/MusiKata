@@ -50,7 +50,7 @@ def done_text(outcome: Outcome[Any], left: Sequence[misnamed.Rename], followed: 
     """The message after a rename (R6.7): how many were renamed, the first that wasn't with why,
     the first left alone for its name being taken, and what didn't follow."""
     done, failed = len(outcome.saved), len(outcome.failed)
-    if outcome.cancelled:
+    if outcome.canceled:
         text = f"Renamed {done:,} of {plural(done + failed + len(outcome.left), 'file')}"
     elif failed:
         first = outcome.failed[0]

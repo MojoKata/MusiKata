@@ -459,7 +459,7 @@ def click(shell, item, button=Qt.MouseButton.LeftButton):
 @pytest.mark.slow
 def test_delete_and_the_menus_ask_in_the_window_with_no_qml_warning(shell, qtbot, qtlog):
     """R2.11 in the window: Delete on the Songs list asks about the selection, its question over
-    the window with its text in its boxes, Esc cancelling; a song's right-click menu has Move to
+    the window with its text in its boxes, Esc canceling; a song's right-click menu has Move to
     trash, a folder's in Folders Ignore this folder too, and Folders' ⋮ menu both, in a folder;
     Delete on a playlist's page is still R8.6's."""
     lib, r = shell.library, shell.removing

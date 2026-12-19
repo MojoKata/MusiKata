@@ -16,13 +16,13 @@ from waits import WAIT
 
 from musikata import curveitem
 
-COLOURS = {
+COLORS = {
     "from": QColor("#22d3ee"),
     "mid": QColor("#a78bfa"),
     "to": QColor("#f472b6"),
     "accent": QColor("#a78bfa"),
-    "ownColour": QColor("#c4b5fd"),
-    "compareColour": QColor("#eceef4"),
+    "ownColor": QColor("#c4b5fd"),
+    "compareColor": QColor("#eceef4"),
 }
 
 
@@ -39,7 +39,7 @@ def test_the_curve_is_painted_in_the_gradient_over_its_shade_and_the_dashed_besi
     size = (200, 100)
     flat = curveitem.points([6.0] * 50, *size, 0, 0, 12)  # +6 dB: a quarter of the way up
     dashed = curveitem.points([-6.0] * 50, *size, 0, 0, 12)
-    image = curveitem.painted(size, 1.0, flat, 50, [(dashed, COLOURS["ownColour"])], COLOURS)
+    image = curveitem.painted(size, 1.0, flat, 50, [(dashed, COLORS["ownColor"])], COLORS)
     assert (image.width(), image.height()) == size
     left, right = image.pixelColor(2, 25), image.pixelColor(197, 25)
     assert left.blue() > left.red() and right.red() > right.blue()  # cyan to pink
@@ -48,9 +48,9 @@ def test_the_curve_is_painted_in_the_gradient_over_its_shade_and_the_dashed_besi
     assert image.pixelColor(100, 90).alpha() == 0  # under 0 dB, past the dashed line: nothing
     on_dashed = [image.pixelColor(x, 75).alpha() for x in range(0, 200)]
     assert max(on_dashed) > 100 and min(on_dashed) == 0  # dashed: drawn, with gaps
-    hidpi = curveitem.painted(size, 2.0, flat, 50, [], COLOURS)
+    hidpi = curveitem.painted(size, 2.0, flat, 50, [], COLORS)
     assert (hidpi.width(), hidpi.height()) == (400, 200) and hidpi.devicePixelRatio() == 2
-    empty = curveitem.painted(size, 1.0, np.zeros((0, 2)), 50, [], COLOURS)
+    empty = curveitem.painted(size, 1.0, np.zeros((0, 2)), 50, [], COLORS)
     assert all(empty.pixelColor(x, y).alpha() == 0 for x in range(0, 200, 20) for y in (10, 50))
 
 

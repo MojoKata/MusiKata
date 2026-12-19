@@ -322,7 +322,7 @@ def test_a_songs_rating_kept_in_ratings_json_is_read_and_written_there(tmp_path)
                 '#MUSIKATA-RULE:{"format":1,"rating":4}' in Path(root, "Best.m3u8").read_text()
             ),
         ),
-        (merge.COLOUR, "c", "teal", lambda root: True),
+        (merge.COLOR, "c", "teal", lambda root: True),
     ],
 )
 def test_each_value_kept_beside_the_files_is_written_into_its_store(
@@ -414,7 +414,7 @@ def test_a_list_of_songs_new_to_the_playlist_gets_lines_of_its_own(tmp_path):
 @slow
 def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):  # noqa: F811
     """S8's journal attached (a save logged goes across, its record brought up with the
-    fingerprint it had), a colour into cluster.json, the claim another sharer holds ("Synced
+    fingerprint it had), a color into cluster.json, the claim another sharer holds ("Synced
     by") and Sync from this computer, Pause and the limit, Retry, a song stopping."""
     j = journals.Journal(now_ms=lambda: 0, name=lambda: "Studio")
     studio_folder = music(tmp_path, "Studio", LIB)
@@ -442,11 +442,11 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
     before = studio.replica.record.rows[SONGS[0]].nonsound
     assert j.log([journals.Wrote(logs.MOVE, {"from": SONGS[0], "to": new, "hash": hash_})]).entries
     assert studio.replica.record.rows[new].nonsound == before
-    j.log([journals.Wrote(logs.COLOUR, {"computer": IDS["Laptop"], "colour": "teal"})])
+    j.log([journals.Wrote(logs.COLOR, {"computer": IDS["Laptop"], "colour": "teal"})])
     j.log(journals.settings_changed({}, {"tags": {"history_days": 30}}))
     assert advancing(studio, lambda: new in songs_of(l_root))
     assert wait_until(lambda: ("bbbbbbbb-0000-4000-8000-000000000000", "teal")
-                      in studio.state().colours)  # fmt: skip
+                      in studio.state().colors)  # fmt: skip
     laptops = lambda: settings.read_root(settings.root_path(l_root))[0] or ""  # noqa: E731
     assert advancing(studio, lambda: '"history_days": 30' in laptops())
     # the claim: Laptop's in Studio's folder (a folder they share): Synced by Laptop

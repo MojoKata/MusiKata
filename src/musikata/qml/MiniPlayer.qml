@@ -31,7 +31,7 @@ Item {
     required property var mini         // miniplayer.MiniPlayer
     required property var player
     property var waveforms: null       // the Card's and Details' waveform (R11.2)
-    property var tints: null           // the cover's colour (R6.2.2)
+    property var tints: null           // the cover's color (R6.2.2)
     property var ratings: null         // the Card's and Details' stars (R10.2)
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
@@ -216,7 +216,7 @@ Item {
         property string name
         property real size: 15
         property color tint: Theme.text
-        property color tintOn: Theme.accentHi  // its colour while on
+        property color tintOn: Theme.accentHi  // its color while on
         property bool on: false
         property bool active: true
         property string tip: ""  // its tooltip (the pin's, naming its state: M04)
@@ -288,7 +288,7 @@ Item {
         }
     }
     // shuffle, previous, play/pause, next, repeat, then ⋮ for its menu (R15.4, M01), at the
-    // x-centres `xs` of its row, in that order
+    // x-centers `xs` of its row, in that order
     component Controls: Item {
         id: controls
         property var xs: [0, 0, 0, 0, 0, 0]
@@ -445,7 +445,7 @@ Item {
         pad: 0
         gap: 2
         least: 4
-        colours: [Theme.cyan, Theme.accent, Theme.pink]
+        colors: [Theme.cyan, Theme.accent, Theme.pink]
         player: miniWin.player
         playing: miniWin.drawing
         Accessible.role: Accessible.Animation
@@ -646,7 +646,7 @@ Item {
         // every size and the controls sit 44 above the card's foot, as Details' do (M01, #150)
         readonly property real artHeight: Math.max(120, height - 212)
         readonly property real wordsTop: art ? artHeight + 16 : 44
-        Rectangle {  // the cover's colour from the top (R6.2.2)
+        Rectangle {  // the cover's color from the top (R6.2.2)
             anchors.fill: parent
             radius: card.radius
             visible: miniWin.tintName !== ""
@@ -763,7 +763,7 @@ Item {
             color: Theme.muted
             font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
         }
-        Controls {  // play/pause centred, ⋮ right after repeat, a step apart (M01, R15.4): a
+        Controls {  // play/pause centered, ⋮ right after repeat, a step apart (M01, R15.4): a
             // step whose room between the buttons is the other layouts', the reason the layout is
             // no narrower than 300 (miniplayer.LAYOUTS)
             y: upright.wordsTop + 152 - height / 2
@@ -881,7 +881,7 @@ Item {
                     player: miniWin.player
                     playing: miniWin.drawing
                     progress: miniWin.player.progress
-                    colours: [Theme.cyan, Theme.accent, Theme.pink]
+                    colors: [Theme.cyan, Theme.accent, Theme.pink]
                     track: Theme.borderStrong
                     done: Theme.progress
                     hot: ringSeek.at >= 0 || ringSeek.pressed  // a little thicker under the pointer
@@ -1006,7 +1006,7 @@ Item {
                 bands: 72
                 player: miniWin.player
                 playing: miniWin.drawing
-                colours: [Theme.cyan, Theme.accent, Theme.pink]
+                colors: [Theme.cyan, Theme.accent, Theme.pink]
                 Accessible.role: Accessible.Animation
                 Accessible.name: radialLayout.title
             }
@@ -1024,7 +1024,7 @@ Item {
                     cycleSeconds: miniWin.now !== null ? miniWin.now.cycleSeconds : 15
                     player: miniWin.player
                     playing: miniWin.drawing
-                    colours: [Theme.cyan, Theme.accent, Theme.pink]
+                    colors: [Theme.cyan, Theme.accent, Theme.pink]
                     Accessible.ignored: true  // the analyzer above names the layout
                 }
             }

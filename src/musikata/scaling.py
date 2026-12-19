@@ -68,7 +68,7 @@ def follow_display_scaling() -> None:
 
 
 def factor(text_size: int, system_text: float = 1.0) -> float:
-    """The interface's scale: Settings' Text size, in per cent and held within 80 to 200
+    """The interface's scale: Settings' Text size, in percent and held within 80 to 200
     (settings.TEXT_SIZES), times the system's text size (1.0 when it says nothing)."""
     least, most = settings.TEXT_SIZES
     size = min(max(int(text_size), least), most)
@@ -76,7 +76,7 @@ def factor(text_size: int, system_text: float = 1.0) -> float:
 
 
 def stepped(text_size: int, step: int) -> int:
-    """The Text size a zoom key sets from `text_size`, in per cent: Ctrl++ (`step` 1) the next
+    """The Text size a zoom key sets from `text_size`, in percent: Ctrl++ (`step` 1) the next
     step up (settings.TEXT_STEPS), Ctrl+- (-1) the next down, held at 80 and 200; Ctrl+0 (0) back
     to 100. A size between two steps (a hand edit) goes to the step beside it."""
     if step == 0:
@@ -96,7 +96,7 @@ def size_text(text_size: int) -> str:
 
 def system_text_of(platform: str, windows: object = None, gnome: object = None) -> float:
     """The system's text size Qt doesn't follow itself, as a factor: on Windows (`platform`
-    "windows"), its Text size in per cent (`windows`, the registry's TextScaleFactor, 100 to 225);
+    "windows"), its Text size in percent (`windows`, the registry's TextScaleFactor, 100 to 225);
     on a Wayland desktop ("wayland"), GNOME's text-scaling-factor (`gnome`). 1.0 elsewhere, where
     Qt follows it or there is none (macOS), and for a value missing or out of bounds."""
     value: float | None = None
@@ -114,7 +114,7 @@ def system_text_of(platform: str, windows: object = None, gnome: object = None) 
 
 
 def windows_text_scale() -> object:  # pragma: no cover - Windows only, read in its suite
-    """Windows' Text size (Settings › Accessibility), in per cent, or None when it isn't set."""
+    """Windows' Text size (Settings › Accessibility), in percent, or None when it isn't set."""
     if sys.platform != "win32":
         return None
     import winreg
@@ -294,7 +294,7 @@ class Zoom(QObject):
                 child.setScale(self._scale)
             if not child.inherits("QQuickOverlay"):
                 continue
-            # the overlay (popups' layer) takes the window's size and centres itself on it, which
+            # the overlay (popups' layer) takes the window's size and centers itself on it, which
             # no longer is its content's: it is kept at the content's corner, at its size
             if all(child is not o for o in self._overlays):
                 self._overlays.append(child)
@@ -308,7 +308,7 @@ class Zoom(QObject):
 
     @property
     def text_size(self) -> int:
-        """Settings' Text size it applies, in per cent."""
+        """Settings' Text size it applies, in percent."""
         return self._text_size
 
     @property

@@ -6,7 +6,7 @@ sorted or read again after a scan, and a song that leaves the list leaves the se
 
 Plain Python, without Qt: a list model hands it the list's keys in their order with each click or
 key, and asks it which rows are selected. What a key does is decided here, by its name
-(`KEYS`, `press`), so QML only forwards it."""
+(`KEYS`, `press`), so QML only forward it."""
 
 from __future__ import annotations
 

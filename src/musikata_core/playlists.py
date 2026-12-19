@@ -432,7 +432,7 @@ def move_order(count: int, positions: Collection[int], before: int) -> list[int]
 def nudge_order(count: int, positions: Collection[int], by: int) -> list[int]:
     """Ctrl+Shift+↑ / ↓ (R6.9, R18.2): each entry at `positions` moved one place up (`by` -1) or
     down (1), past the entry beside it that isn't moving; a run of them moves together, and one
-    at the end it moves towards stays, holding back those behind it. The new order, as the old
+    at the end it moves toward stays, holding back those behind it. The new order, as the old
     places in it."""
     order = list(range(count))
     chosen = set(positions)

@@ -96,7 +96,7 @@ def exec_args(value: str) -> list[str]:
 @pytest.mark.parametrize("frozen", [True, False])
 def test_linuxs_autostart_file_starts_the_command_whatever_its_path_holds(path, frozen):
     """R20.8: the autostart file's Exec reads back as the command, a path's spaces, quotes,
-    dollars, backslashes, per cents and other scripts kept."""
+    dollars, backslashes, percents and other scripts kept."""
     args = login.command(frozen, path, {})
     item = login.item_for("linux", {}, HOME, args)
     assert item == Item(FILE, f"{HOME}/.config/autostart/musikata.desktop", item.content)

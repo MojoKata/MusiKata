@@ -1813,7 +1813,7 @@ def test_a_batch_made_on_a_real_folder_end_to_end(tmp_path):
 
 
 class CaseBlind(apply.Folder):
-    """A folder on a filesystem that sets case aside (NTFS, APFS, exFAT), modelled on this one:
+    """A folder on a filesystem that sets case aside (NTFS, APFS, exFAT), modeled on this one:
     a path not there as given is found whatever its parts' case, as those systems find it."""
 
     def _spelled(self, parts):
@@ -1884,7 +1884,7 @@ def test_a_folder_renamed_in_case_only_moves_its_file_on_a_case_blind_disk(tmp_p
 
 
 def one_folder_by_case(monkeypatch):
-    """This disk modelled as one that sets case aside, for the folder step: two spellings of a
+    """This disk modeled as one that sets case aside, for the folder step: two spellings of a
     name that are there are one folder (`samefile`)."""
     real = os.path.samefile
 
@@ -1918,7 +1918,7 @@ def test_the_folder_step_on_a_disk_that_tells_case_apart_does_nothing(tmp_path):
 def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
     tmp_path, monkeypatch, keeps
 ):
-    """The folder step on the folder edge, the disk modelled as setting case aside: one rename,
+    """The folder step on the folder edge, the disk modeled as setting case aside: one rename,
     or, where the filesystem keeps the old spelling after it, through a hidden half-way name."""
     root = a_root(tmp_path)
     write(root / "lumen drift" / "glass harbor" / "a.flac", "a")
@@ -1943,7 +1943,7 @@ def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
 
 
 def case_blind_lookups(monkeypatch):
-    """This disk's lookups modelled as APFS's where it tells case apart (Linux): a path not there
+    """This disk's lookups modeled as APFS's where it tells case apart (Linux): a path not there
     as given is found whatever its parts' case, while a listing gives each name as the disk keeps
     it. Patched in os.path for the test alone."""
     lexists, isdir = os.path.lexists, os.path.isdir
@@ -1967,7 +1967,7 @@ def case_blind_lookups(monkeypatch):
 def test_the_folder_says_how_it_spells_a_path(tmp_path, monkeypatch):
     """What the record holds a file or a folder by (decision 3's follow-up): each part as the disk
     lists it, a folder in the case it keeps, one in another Unicode form found as `full` finds
-    it; nothing there, None. On a disk that sets case aside (APFS on CI's Mac, modelled here),
+    it; nothing there, None. On a disk that sets case aside (APFS on CI's Mac, modeled here),
     another case finds the disk's, and a folder's own name is read afresh: renamed by hand since
     its folder was listed, the new spelling (the folder step's guard, A8.15), where the listing
     cached for the run (the folders above it) gave the old one."""

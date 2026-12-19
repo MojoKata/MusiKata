@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What tier 1 reaches, by area (docs/process/ci.md, "Coverage"), from the coverage.py data CI's
-tier 1 parts measured: line and branch coverage of src/ and scripts/*.py, totalled by area
+tier 1 parts measured: line and branch coverage of src/ and scripts/*.py, totaled by area
 (scripts/areas.py), with the lines changed since the base.
 
     coverage_report.py report [--check] [--data DIR]   totals by area, the changed lines, HTML

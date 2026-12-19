@@ -108,7 +108,7 @@ def test_a_failure_of_the_network_is_said_in_r16_7s_words_and_nothing_more_is_as
     assert got.failure.kind == http.NO_ANSWER and net.urls[1].startswith("https://lrclib.net/api/s")
     cancel = http.Cancel()
     cancel.set()
-    assert found.find(client()[0], GRACE, cancel).failure.kind == http.CANCELLED
+    assert found.find(client()[0], GRACE, cancel).failure.kind == http.CANCELED
 
 
 def test_without_a_length_only_search_is_asked_and_without_a_title_nothing_is():

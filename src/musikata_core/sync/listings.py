@@ -11,7 +11,7 @@ content. Plain data in and out; the file is `store`'s.
 
 **A listing** is one song's field (a tag, `rating`, `outside`), its `place`, its `trash`, its
 `files` at one path, or one value kept beside the files (`field` its scope: a setting, an exclusion,
-a dismissal, a smart playlist's rule, a member's colour, an ordinary playlist's `list`; `key` which
+a dismissal, a smart playlist's rule, a member's color, an ordinary playlist's `list`; `key` which
 one). It holds a **row** per distinct value: the value, the computers whose entries set it and
 those entries, the latest of their times, the songs it covers, and whether it landed. Three
 computers make one listing, not one a pair, and a value an entry replaced after seeing it is in

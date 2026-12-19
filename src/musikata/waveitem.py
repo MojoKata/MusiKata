@@ -1,12 +1,12 @@
-"""The waveform's Qt Quick item (R11.1, A5.3): thin rounded bars mirrored about a centre line,
+"""The waveform's Qt Quick item (R11.1, A5.3): thin rounded bars mirrored about a center line,
 the part played in the gradient (cyan to violet to pink, over the played width, as the mockups draw
-it) and the rest grey; as many bars as fit, each the largest peak of the slices under it (A5.1,
+it) and the rest gray; as many bars as fit, each the largest peak of the slices under it (A5.1,
 `peaks.bars`).
 
 It builds its geometry for the scene graph (`updatePaintNode`) rather than painting, so the GPU
 draws it: one triangle strip, each bar a capsule of 16 vertices joined to the next by two repeated
-ones, coloured per vertex (`QSGVertexColorMaterial`), the played bars in the gradient and the rest
-in grey. A5.3's two strips, one per colour, are one here: a node made in Python and added under
+ones, colored per vertex (`QSGVertexColorMaterial`), the played bars in the gradient and the rest
+in gray. A5.3's two strips, one per color, are one here: a node made in Python and added under
 another stays Python's to delete (PySide's `appendChildNode` doesn't hand it over), so the only
 node made is the one `updatePaintNode` returns, which Qt owns. The vertices are worked out on the
 GUI thread, only when the size, the waveform or the play head's bar changes (A5.3), and copied
@@ -60,7 +60,7 @@ _attributes: list[QSGGeometry.AttributeSet] = []  # the vertex layout, which a g
 
 
 def attributes() -> QSGGeometry.AttributeSet:
-    """The scene graph's coloured-point layout (x, y, then RGBA bytes), made at its first use."""
+    """The scene graph's colored-point layout (x, y, then RGBA bytes), made at its first use."""
     if not _attributes:
         _attributes.append(QSGGeometry.defaultAttributes_ColoredPoint2D())
     return _attributes[0]
@@ -68,7 +68,7 @@ def attributes() -> QSGGeometry.AttributeSet:
 
 def slots(width: float, bar: float, gap: float) -> tuple[int, float]:
     """How many bars of `bar` pixels, `gap` apart, fit in `width`, and the left edge of the first,
-    which centres them."""
+    which centers them."""
     if width < bar or bar <= 0:
         return 0, 0.0
     count = int((width + gap) // (bar + gap))
@@ -77,10 +77,10 @@ def slots(width: float, bar: float, gap: float) -> tuple[int, float]:
 
 
 def capsules(
-    lefts: NDArray[np.float32], heights: NDArray[np.float32], centre: float, bar: float
+    lefts: NDArray[np.float32], heights: NDArray[np.float32], center: float, bar: float
 ) -> NDArray[np.float32]:
     """The triangle strip of bars `bar` wide at `lefts`, each `heights` tall (at least `bar`, so
-    a flat line is a row of dots) and centred on the line at `centre`: each a capsule, its ends
+    a flat line is a row of dots) and centered on the line at `center`: each a capsule, its ends
     rounded in `SEGMENTS` steps, joined to the next by its last vertex and the next's first
     repeated (triangles of no area). Points as rows of (x, y), `vertices_per_bar()` a bar."""
     count = len(lefts)
@@ -93,7 +93,7 @@ def capsules(
     rise = r * (1 - np.sin(angles))  # each row's distance in from the end's tip
     # the rows from the top tip down: the top end's, then the bottom end's
     ys = np.concatenate(
-        [(centre - half)[:, None] + rise[None, :], (centre + half)[:, None] - rise[None, ::-1]],
+        [(center - half)[:, None] + rise[None, :], (center + half)[:, None] - rise[None, ::-1]],
         axis=1,
     )
     widths = np.concatenate([reach, reach[::-1]])
@@ -114,7 +114,7 @@ def vertices_per_bar() -> int:
 
 def gradient(at: NDArray[np.float32], stops: list[tuple[float, QColor]]) -> NDArray[np.uint8]:
     """RGBA bytes at each place `at` (0 to 1, clipped) along a gradient of `stops`, each a place
-    and its colour, in order."""
+    and its color, in order."""
     places = np.array([p for p, _ in stops], np.float32)
     channels = np.array([[c.red(), c.green(), c.blue(), c.alpha()] for _, c in stops], np.float32)
     where = np.clip(np.asarray(at, np.float32), 0.0, 1.0)
@@ -123,7 +123,7 @@ def gradient(at: NDArray[np.float32], stops: list[tuple[float, QColor]]) -> NDAr
 
 
 def premultiplied(rgba: NDArray[np.uint8]) -> NDArray[np.uint8]:
-    """Colours with their alpha multiplied in, as the scene graph's vertex colours are."""
+    """Colors with their alpha multiplied in, as the scene graph's vertex colors are."""
     alpha = rgba[:, 3:4].astype(np.float32) / 255
     out = rgba.astype(np.float32)
     out[:, :3] *= alpha
@@ -131,15 +131,15 @@ def premultiplied(rgba: NDArray[np.uint8]) -> NDArray[np.uint8]:
 
 
 def painted(rects: list[tuple[QRectF, QColor]], size: tuple[int, int], ratio: float) -> QImage:
-    """`rects` filled in their colours in an image of `size` (in the item's pixels) at the
+    """`rects` filled in their colors in an image of `size` (in the item's pixels) at the
     display's pixel `ratio`, the rest transparent: the bars, for Qt Quick's software renderer."""
     width, height = (max(1, math.ceil(v * ratio)) for v in size)
     image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(ratio)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
-    for shape, colour in rects:
-        painter.fillRect(shape, colour)
+    for shape, color in rects:
+        painter.fillRect(shape, color)
     painter.end()
     return image
 
@@ -158,17 +158,17 @@ def image_node(
     return node
 
 
-def _colour(name: str, notify: Signal) -> Any:
-    """A colour property of the item, by its name; a change recolours the bars."""
+def _color(name: str, notify: Signal) -> Any:
+    """A color property of the item, by its name; a change recolors the bars."""
 
     def get(self: Waveform) -> QColor:
-        return self._colours[name]
+        return self._colors[name]
 
-    def set_(self: Waveform, colour: QColor) -> None:
-        if QColor(colour) != self._colours[name]:
-            self._colours[name] = QColor(colour)
+    def set_(self: Waveform, color: QColor) -> None:
+        if QColor(color) != self._colors[name]:
+            self._colors[name] = QColor(color)
             self.lookChanged.emit()
-            self._recolour(force=True)
+            self._recolor(force=True)
 
     return QtProperty(QColor, get, set_, notify=notify)
 
@@ -192,7 +192,7 @@ class Waveform(QQuickItem):
         self._source_ref: Callable[[], QObject | None] = _none
         self._progress = 0.0
         self._bar, self._gap = 2.0, 1.3
-        self._colours = {
+        self._colors = {
             "playedFrom": QColor("#22d3ee"),
             "playedMid": QColor("#a78bfa"),
             "playedTo": QColor("#f472b6"),
@@ -230,7 +230,7 @@ class Waveform(QQuickItem):
         if progress != self._progress:
             self._progress = progress
             self.progressChanged.emit()
-            self._recolour(force=False)
+            self._recolor(force=False)
 
     def _get_bar(self) -> float:
         return self._bar
@@ -260,10 +260,10 @@ class Waveform(QQuickItem):
     progress = QtProperty(float, _get_progress, _set_progress, notify=progressChanged)
     barWidth = QtProperty(float, _get_bar, _set_bar, notify=lookChanged)
     gap = QtProperty(float, _get_gap, _set_gap, notify=lookChanged)
-    playedFrom = _colour("playedFrom", lookChanged)
-    playedMid = _colour("playedMid", lookChanged)
-    playedTo = _colour("playedTo", lookChanged)
-    rest = _colour("rest", lookChanged)
+    playedFrom = _color("playedFrom", lookChanged)
+    playedMid = _color("playedMid", lookChanged)
+    playedTo = _color("playedTo", lookChanged)
+    rest = _color("rest", lookChanged)
     bars = QtProperty(int, _get_bars, notify=barsChanged)  # how many are drawn
     played = QtProperty(int, _get_played, notify=progressChanged)  # how many in the gradient
 
@@ -286,15 +286,15 @@ class Waveform(QQuickItem):
         self._lefts = np.round(steps).astype(np.float32)
         self._points = capsules(self._lefts, self._heights, self.height() / 2, self._bar)
         self.barsChanged.emit()
-        self._recolour(force=True)
+        self._recolor(force=True)
 
     def _played_bars(self) -> int:
         """Bars whose middle the play head has passed."""
         head = self._progress * self.width()
         return int(np.count_nonzero(self._lefts + self._bar / 2 < head))
 
-    def _recolour(self, force: bool) -> None:
-        """The bars' colours, when the play head moved to another bar (or `force`)."""
+    def _recolor(self, force: bool) -> None:
+        """The bars' colors, when the play head moved to another bar (or `force`)."""
         played = self._played_bars()
         if played == self._played and not force:
             return
@@ -302,11 +302,11 @@ class Waveform(QQuickItem):
         self.progressChanged.emit()
         width = max(1e-6, self._progress * self.width())
         stops = [
-            (0.0, self._colours["playedFrom"]),
-            (0.6, self._colours["playedMid"]),
-            (1.0, self._colours["playedTo"]),
+            (0.0, self._colors["playedFrom"]),
+            (0.6, self._colors["playedMid"]),
+            (1.0, self._colors["playedTo"]),
         ]
-        rest = self._colours["rest"]
+        rest = self._colors["rest"]
         rest_rgba = np.array([rest.red(), rest.green(), rest.blue(), rest.alpha()], np.uint8)
         per = vertices_per_bar()
         vertices = np.zeros(len(self._points), VERTEX)
@@ -345,7 +345,7 @@ class Waveform(QQuickItem):
         return self._strip_node(old)
 
     def _strip_node(self, old: QSGNode | None) -> QSGNode:
-        """One geometry node: the bars' triangle strip, coloured per vertex."""
+        """One geometry node: the bars' triangle strip, colored per vertex."""
         node = old if isinstance(old, QSGGeometryNode) else None
         if node is None:
             node = QSGGeometryNode()

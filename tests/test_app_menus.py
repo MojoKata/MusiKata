@@ -2,7 +2,7 @@
 and RaisedSeparators, the mini player's look (M02); the ⋮ menu's entries show their keys at their
 right end (X07), the sheet's own, in words.
 
-Why: menus drawn by Qt's default style, each its own size and colours, looked like another app's;
+Why: menus drawn by Qt's default style, each its own size and colors, looked like another app's;
 a menu written as a plain `Menu` slips back to that look unnoticed."""
 
 import glob

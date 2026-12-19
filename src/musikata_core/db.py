@@ -190,7 +190,7 @@ def _v8(c: sqlite3.Connection) -> None:
     """Needs attention (A2.6, R2.8): what its groups are found from, each kept by the scan so the
     count is always current without a full pass (attention.py). On each song, its names with case
     and spacing set aside, indexed with the name for the names that differ only so (`artist_nk`,
-    `albumartist_nk`; `album_nk`, the album artist's and the album's: the normalised pair), its
+    `albumartist_nk`; `album_nk`, the album artist's and the album's: the normalized pair), its
     embedded front cover (its hash and size in pixels, R5.6) and the `.cue` sheet beside it that
     names it (an album in one file). On each album, the fields its songs differ in (`differs`),
     the size of its cover and of its folder's image. And the entries the user dismissed, from
@@ -223,7 +223,7 @@ def _v8(c: sqlite3.Connection) -> None:
 
 def _v9(c: sqlite3.Connection) -> None:
     """The same song more than once (R2.12, A2.6): each song's artist and title with case, accents
-    and punctuation set aside, the normalised pair likely copies share (`copy_key`), indexed with
+    and punctuation set aside, the normalized pair likely copies share (`copy_key`), indexed with
     the length they are compared by; exact copies are found by the `audio_hash` index of version
     1. The key is worked out from the tags (duplicates.song_key), so every song is read again by
     the next scan, as for version 2."""

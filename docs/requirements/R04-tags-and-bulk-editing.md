@@ -29,12 +29,12 @@ changes what the panel edits, after asking to save or discard unsaved changes.
 
 R4.3. **Many songs at once.** With several songs selected, a field whose value is the same on all
 of them shows that value; a field whose values differ shows "Mixed: keep each song's own" in
-grey. Typing in a mixed field sets that value on every selected song; leaving it alone keeps each
+gray. Typing in a mixed field sets that value on every selected song; leaving it alone keeps each
 song's own. A mixed field's ▾ lists the values in use and how many songs have each, and picking
 one sets it on all.
 
 R4.4. **What will change.** A field changed from what the files hold is outlined in the accent
-colour with a dot at its end, and a line above the buttons says "3 fields will change on 4
+color with a dot at its end, and a line above the buttons says "3 fields will change on 4
 songs". **Revert** clears the changes; **Save N files** writes them (R4.7).
 
 R4.5. **Bulk tools,** in the panel's ⋯ menu, each shown in a preview like R3.7 before saving:
@@ -56,7 +56,7 @@ R4.6. **Autocomplete.** Artist, Album artist, Album and Genre suggest the values
 library as the user types, so one spelling is reused instead of a new one made.
 
 R4.7. **Writing.** Saving writes each file in turn, shows progress for more than a few files, and
-can be cancelled between files. A file is never left half written: each is written in full beside
+can be canceled between files. A file is never left half written: each is written in full beside
 the original and then put in its place (A3.4). Read-only files, files in use and files that
 fail are listed at the end with their reason and a **Retry**; the others are saved.
 

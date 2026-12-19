@@ -43,7 +43,7 @@ R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGai
 (R7.5), and the pre-amp for songs without it; **Resume where I left off** (on) (R1.8).
 
 R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); under it the **Color palette**,
-a card for each palette with its name and a small waveform in its colours, which its tooltip names,
+a card for each palette with its name and a small waveform in its colors, which its tooltip names,
 Ember chosen to start (R6.2.3); under that **Rotate palette**, Never, Hourly or Daily, and beside it
 Random or Cycle, dimmed while it is Never (R6.2.4); the visualization's bands and
 speed (R11.3.1), **Cymatic sand** (R11.6.3) and **Cycle pattern** (R11.6.5), each as its gear in Now Playing sets it; **Cymatic cycle**, 10, 15, 30 or 60 seconds, 15 by default, set only here (R11.6.5); **Tint views with the cover's color** (on) (R6.2.2); **Text size**, 80 % to 200 %
@@ -83,6 +83,6 @@ song's tags**, or **Both** (R17.4).
 
 R13.12. **Sync** (`S06-settings-sync`): sync on or off, this computer's name, address and port,
 **Unpair this computer**, **Find computers** and **Add by address…**, the list of copies with each
-one's colour and **Unpair**, **Pause sync**, the speed limit, **Sync here** in a
+one's color and **Unpair**, **Pause sync**, the speed limit, **Sync here** in a
 shared folder, and the firewall help, as R20.6 lists them. A root that
 can't be written shows "Music root is readonly" here, with **Find computers** disabled (R20.1).

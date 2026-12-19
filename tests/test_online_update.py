@@ -242,11 +242,11 @@ def test_a_check_that_fails_says_so_in_r16_7s_words():
     assert "limiting how often" in http.Failure(http.LIMITED, update.HOST).text
 
 
-def test_a_cancelled_check_is_cancelled():
+def test_a_canceled_check_is_canceled():
     cancel = http.Cancel()
     cancel.set()
     c, net = client((LATEST, release_answer()))
-    assert update.check(c, cancel=cancel).failure.kind == http.CANCELLED and net.calls == []
+    assert update.check(c, cancel=cancel).failure.kind == http.CANCELED and net.calls == []
 
 
 # ---------- versions (PEP 440) ----------
@@ -620,7 +620,7 @@ def test_a_cancel_stops_the_download_between_two_parts_and_removes_it(tmp_path):
     seen = []
     where = update.Where("", str(tmp_path), "", None)
     got = update.download(c, release, build, where, lambda d, t: seen.append(d), cancel)
-    assert got.failure.kind == http.CANCELLED and not (tmp_path / BUILDS[2]).exists()
+    assert got.failure.kind == http.CANCELED and not (tmp_path / BUILDS[2]).exists()
     assert seen and seen[-1] <= 21
 
 

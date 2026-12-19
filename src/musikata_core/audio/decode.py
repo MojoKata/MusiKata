@@ -38,11 +38,11 @@ from .stream import Block
 
 log = logging.getLogger(__name__)
 
-# a channel's share of each side when folding to stereo: fronts whole, the centre and the rest at
+# a channel's share of each side when folding to stereo: fronts whole, the center and the rest at
 # -3 dB (ITU-R BS.775's downmix); the LFE is left out, as a downmix leaves it
 LEFT = {"FL": 1.0, "FLC": 1.0, "BL": 0.7071, "SL": 0.7071, "TFL": 0.7071, "TBL": 0.7071}
 RIGHT = {"FR": 1.0, "FRC": 1.0, "BR": 0.7071, "SR": 0.7071, "TFR": 0.7071, "TBR": 0.7071}
-CENTRE = {"FC": 0.7071, "BC": 0.7071, "TC": 0.7071, "TFC": 0.7071, "TBC": 0.7071}
+CENTER = {"FC": 0.7071, "BC": 0.7071, "TC": 0.7071, "TFC": 0.7071, "TBC": 0.7071}
 LFE = {"LFE", "LFE2"}
 LAYOUTS = {1: "mono", 2: "stereo"}  # the device's channels, as FFmpeg names their layouts
 
@@ -91,7 +91,7 @@ class Info:
 def mix_matrix(names: Sequence[str], channels: int) -> NDArray[np.float32]:
     """The matrix (the file's channels × `channels`, 1 or 2) that folds a frame of channels named
     as FFmpeg names them (FL, FR, FC, LFE, ...) into the device's. Mono goes whole to each side;
-    to mono, every channel but the LFE is averaged; to stereo, each goes to its side, the centre
+    to mono, every channel but the LFE is averaged; to stereo, each goes to its side, the center
     to both, and a channel of no known name to the left or right by its place. A side whose
     shares add up past 1 is scaled down, so the fold never clips what didn't."""
     if channels not in (1, 2):
@@ -113,8 +113,8 @@ def mix_matrix(names: Sequence[str], channels: int) -> NDArray[np.float32]:
                 m[i, 0] = LEFT[name]
             elif name in RIGHT:
                 m[i, 1] = RIGHT[name]
-            elif name in CENTRE:
-                m[i, :] = CENTRE[name]
+            elif name in CENTER:
+                m[i, :] = CENTER[name]
             else:
                 m[i, i % 2] = 1.0
     sums = m.sum(axis=0)

@@ -20,7 +20,7 @@ written here so this repository stands on its own.
 ## The flow of a change
 
 1. **Requirements first.** What MusiKata does is written in
-   [`../requirements/`](../requirements/README.md) before it is built. A change in behaviour starts
+   [`../requirements/`](../requirements/README.md) before it is built. A change in behavior starts
    as a change there.
 2. **Mockups with it.** If users will see it, the mockups change in the same commit
    ([below](#mockups-in-step-with-the-requirements)).
@@ -51,7 +51,7 @@ written here so this repository stands on its own.
 - **Names sort by id:** each number in a file or folder name is zero-padded to the width of the
   largest among its siblings (`R01-…` to `R19-…`); ids themselves are never padded.
 - **Free standing.** The documents describe MusiKata in its own terms; another project may be
-  named as where a practice comes from, never as where MusiKata's behaviour is defined.
+  named as where a practice comes from, never as where MusiKata's behavior is defined.
 - **Keys in words.** Every document writes a key by its name (Ctrl, Alt, Cmd, Shift, Delete, Esc,
   Tab, Return), never Apple's symbols for them (`scripts/doccheck.py` lists them); the arrows
   (← → ↑ ↓) are names.
@@ -66,7 +66,7 @@ touches what a user sees or does (a screen, field, button, dialog, setting, stat
 their order) updates the mockups in the same change, and the README's table of what each shows.
 A change that only touches internals needs none; the pull request says so.
 
-The mockups are PNGs of 256 colours (quantized by Pillow), drawn at 1280 × 800 and saved at twice
+The mockups are PNGs of 256 colors (quantized by Pillow), drawn at 1280 × 800 and saved at twice
 the pixels, so they stay small in git and sharp on a laptop's screen. Once the app runs, the tour
 (A1.6) makes screenshots of the real screens under the same names, and the mockups stay the
 design reference for what isn't built yet.

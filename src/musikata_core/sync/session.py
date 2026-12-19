@@ -30,7 +30,7 @@ The steps, the listener's side and the caller's:
 4. `pair`: the caller proves its key over no library (""), and both hand the connection to the
    pairing (A8.8), behind the Pairing interface; its messages (of the types it names, `records`
    among them) go to it, and only in this step, and the connection closes when its request ends
-   (unanswered for a minute, refused, cancelled, paired); however it closes, the pairing is told.
+   (unanswered for a minute, refused, canceled, paired); however it closes, the pairing is told.
 5. Once welcomed, both are ready: the log's messages (`have` and `entry`, read as their kinds and
    malformed closing the connection, A8.10) go up as LogReceived, an entry past a message with its
    data frames, and the messages of the types `passes` names (the transfer's) and their files'
@@ -183,7 +183,7 @@ class Pairing(Protocol):
     """The pairing's steps (A8.8, `pairing`'s), which the session hands a `pair` connection to once
     the caller's key is proved: the other's key (TLS's, or the caller's proof's) and its id when it
     said one (the caller's). It gives the messages to send; once its request is over (unanswered
-    for a minute, refused, cancelled, or paired) `ended` says why, and the session closes with that
+    for a minute, refused, canceled, or paired) `ended` says why, and the session closes with that
     reason. Its own timer (the minute) is its `deadline`, on the session's clock; the session's
     tick calls its tick. What is done to it from outside (Pair or Cancel pressed) is followed by a
     session tick, which sends what it then has to say and closes if it ended; its bye carries the

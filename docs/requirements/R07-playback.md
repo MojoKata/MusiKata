@@ -7,7 +7,7 @@ rest of its list (the album, the playlist, the filtered Songs view) after it in 
 R7.2. **The queue.** The queue button in the now-playing bar opens **Up next**
 (`N08-up-next`), a popup of the queue as Now Playing with **Waveform** and with **No
 visualization** shows it at full size, in the same groups and order, opened and scrolling as it
-does (R11.4.1, R11.4.3), without its buttons. It is centred over the queue button, with a point
+does (R11.4.1, R11.4.3), without its buttons. It is centered over the queue button, with a point
 down to it, and kept inside the window. It has no ×: a click anywhere outside it closes it, as
 does Esc. Songs can be reordered and removed there, and dropped onto
 it (R6.10). Every song list's context menu has **Play next** and **Add to queue**. The queue is
@@ -40,7 +40,7 @@ next, previous and seek from the system:
 
 - Linux: MPRIS over D-Bus, so the desktop's media keys and sound menu work.
 - Windows: the System Media Transport Controls, so the media keys and the volume overlay work.
-- macOS: Now Playing in Control Centre and the media keys.
+- macOS: Now Playing in Control Center and the media keys.
 
 R7.9. **Play counts.** A song counts as played once 50% of it, or 4 minutes, has played. Play
 counts and the last-played time are kept in the root's `.musikata/<computer id>/plays.json`, a

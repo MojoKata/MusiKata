@@ -331,7 +331,7 @@ class _Finding(QObject):
             self._saved(songs)
         if self._history is not None:
             self._history.after_save(out)  # type: ignore[arg-type]
-        if not self._failed and not out.cancelled and not self._closed:
+        if not self._failed and not out.canceled and not self._closed:
             self.close()
         self.changed.emit()
 
@@ -542,7 +542,7 @@ class FindLyrics(_Finding):
         self._finding = False
         if result.failure is not None:
             self._versions, self._status = [], ""
-            if result.failure.kind != http.CANCELLED:
+            if result.failure.kind != http.CANCELED:
                 self._message = result.failure.text
         else:
             assert result.value is not None
@@ -724,7 +724,7 @@ class AlbumLyrics(_Finding):
                 else:
                     got = found_online.find(client, song, cancel)
                 if got.failure is not None:
-                    if got.failure.kind == http.CANCELLED:
+                    if got.failure.kind == http.CANCELED:
                         break
                     if got.failure.kind in STOPS:
                         self._ended.emit((ticket, got.failure.text))

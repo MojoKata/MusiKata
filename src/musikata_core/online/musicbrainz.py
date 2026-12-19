@@ -92,7 +92,7 @@ class Track:
 @dataclass(frozen=True)
 class Release:
     """A release with its recordings (A7.4): its id, title, artist as credited and that artist's
-    id and sort name (the first credited), date, country, label, catalogue number, barcode, format,
+    id and sort name (the first credited), date, country, label, catalog number, barcode, format,
     the release group's id and type, and its tracks in order; the ids of every artist credited,
     the release group's first date, its genres with how many gave each (the release's own, else
     its group's), the most given first, and how many media (discs) it has."""

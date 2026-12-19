@@ -118,8 +118,8 @@ def icon_png(size: int = 64) -> bytes:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / 20, size / 20)
     gradient = QLinearGradient(QPointF(0, 0), QPointF(20, 0))
-    for at, colour in zip((0.0, 0.55, 1.0), SYSTEM_ICON, strict=True):
-        gradient.setColorAt(at, QColor(colour))
+    for at, color in zip((0.0, 0.55, 1.0), SYSTEM_ICON, strict=True):
+        gradient.setColorAt(at, QColor(color))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(gradient)
     p.drawRoundedRect(QRectF(0, 0, 20, 20), 6, 6)

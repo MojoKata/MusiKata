@@ -1,6 +1,6 @@
 """The radial analyzers' geometry and motion (src/musikata_core/analysis/radial.py; R11.5 to
 R11.5.2, A5.7): the ring's size from the window and the rays' reach from the view, each band a ray
-low to high clockwise from the top, the smooth curve through their tips coloured from ray to ray,
+low to high clockwise from the top, the smooth curve through their tips colored from ray to ray,
 the glows, the loudness and its smoothing, each kind's ring (breath, wave, scope, ripple), the
 bass onsets that start radial ripple's rings, the triangles of a frame, and what a frame costs.
 
@@ -40,7 +40,7 @@ def test_the_ring_is_a_fifth_of_the_windows_shorter_side_across():
     assert radial.ring_across(-5, 10) == 0
 
 
-def test_the_ring_is_centred_and_a_full_bands_ray_ends_near_the_views_edge():
+def test_the_ring_is_centered_and_a_full_bands_ray_ends_near_the_views_edge():
     lay = radial.place(1280.0, 712.0, 160.0)
     assert (lay.cx, lay.cy, lay.radius, lay.k) == (640.0, 356.0, 80.0, 1.0)
     assert lay.start == 80.0 + radial.GAP  # just beyond the ring
@@ -51,7 +51,7 @@ def test_the_ring_is_centred_and_a_full_bands_ray_ends_near_the_views_edge():
     assert edged.k == pytest.approx(50 / radial.DESIGN)
 
 
-def test_the_view_growing_keeps_the_ring_and_moves_its_centre_and_reach():
+def test_the_view_growing_keeps_the_ring_and_moves_its_center_and_reach():
     # the bar sliding away at rest (R11.4.2): the view grows down, the ring keeps its size
     shown, rested = radial.place(1280.0, 712.0, 160.0), radial.place(1280.0, 800.0, 160.0)
     assert rested.radius == shown.radius and rested.cy - shown.cy == 44.0
@@ -89,7 +89,7 @@ def test_rays_are_their_width_or_thinner_where_they_crowd():
     assert radial.ray_width(0, LAY) == 0.0
 
 
-def test_the_curve_runs_through_every_tip_each_stretch_from_one_rays_colour_to_the_next():
+def test_the_curve_runs_through_every_tip_each_stretch_from_one_rays_color_to_the_next():
     levels = np.array([0.9, 0.2, 0.6, 0.1, 0.8, 0.4], np.float32)
     points, places = radial.curve(levels, LAY)
     sub = radial.per_stretch(6)
@@ -97,7 +97,7 @@ def test_the_curve_runs_through_every_tip_each_stretch_from_one_rays_colour_to_t
     tips = radial.rays(levels, LAY)[:, 2:4]
     assert np.allclose(points[::sub], tips, atol=1e-3)  # through each tip
     assert places[::sub].tolist() == pytest.approx(radial.band_places(6).tolist())
-    assert places[1] == pytest.approx(0.2 / sub)  # from the first ray's colour to the second's
+    assert places[1] == pytest.approx(0.2 / sub)  # from the first ray's color to the second's
     assert places[-1] == pytest.approx(1 / sub)  # the last: from the highest back to the lowest
     distance = np.hypot(points[:, 0] - LAY.cx, points[:, 1] - LAY.cy)
     assert distance.min() >= LAY.start - 1e-3  # never inside the rays' starts
@@ -115,7 +115,7 @@ def test_the_curve_is_smooth_a_circle_for_even_levels_and_never_folds_back():
     assert radial.per_stretch(96) == 4 and radial.per_stretch(1000) == 2
 
 
-def test_a_rings_colours_run_from_the_top_to_the_foot_alike_on_both_sides():
+def test_a_rings_colors_run_from_the_top_to_the_foot_alike_on_both_sides():
     places = radial.round_places(8)
     assert places.tolist() == pytest.approx([0, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25])
     ring = radial.circle(LAY, 50.0, 4)
@@ -332,8 +332,8 @@ def test_a_frame_is_the_glows_the_rays_at_75_the_curve_full_bright_then_the_ring
     assert set(rgba[at : at + curve, 3].tolist()) == {255}
     glows = rgba[glow : glow + between, 3]
     assert set(glows.tolist()) == {round(radial.GLOW_IN * 255), round(radial.GLOW_OUT * 255)}
-    centre = rgba[0]
-    assert centre[3] == round(frame.middle * 255) and frame.middle > radial.MIDDLE_QUIET
+    center = rgba[0]
+    assert center[3] == round(frame.middle * 255) and frame.middle > radial.MIDDLE_QUIET
 
 
 def test_the_middle_glows_brighter_the_louder_the_music():
@@ -361,18 +361,18 @@ def test_lines_and_rings_as_triangles():
     assert radial.ribbon(square, 0.0)[0].shape == (0, 2)
     same = np.zeros((3, 2), np.float32)  # all on one point: no direction, no fault
     assert np.isfinite(radial.ribbon(same, 1.0)[0]).all()
-    between, colours = radial.between(LAY, square[:1], np.zeros(1, np.float32), STOPS)
-    assert between.shape == (0, 2) and colours.shape == (0, 4)
+    between, colors = radial.between(LAY, square[:1], np.zeros(1, np.float32), STOPS)
+    assert between.shape == (0, 2) and colors.shape == (0, 4)
 
 
-def test_colours_run_along_the_stops_at_each_alpha():
-    got = radial.colours(np.array([0.0, 0.5, 1.0, 2.0], np.float32), 0.5, STOPS)
+def test_colors_run_along_the_stops_at_each_alpha():
+    got = radial.colors(np.array([0.0, 0.5, 1.0, 2.0], np.float32), 0.5, STOPS)
     assert got[:, :3].tolist() == [list(STOPS[0]), list(STOPS[1]), list(STOPS[2]), list(STOPS[2])]
     assert set(got[:, 3].tolist()) == {128}
-    one = radial.colours(np.array([0.3], np.float32), np.array([1.0], np.float32), [(1, 2, 3)])
+    one = radial.colors(np.array([0.3], np.float32), np.array([1.0], np.float32), [(1, 2, 3)])
     assert one.tolist() == [[1, 2, 3, 255]]
-    assert radial.colours(np.array([0.3], np.float32), 1.0, [])[0].tolist() == [255] * 4
-    assert radial.colours(np.zeros(0, np.float32), 1.0, STOPS).shape == (0, 4)
+    assert radial.colors(np.array([0.3], np.float32), 1.0, [])[0].tolist() == [255] * 4
+    assert radial.colors(np.zeros(0, np.float32), 1.0, STOPS).shape == (0, 4)
 
 
 @pytest.mark.speed

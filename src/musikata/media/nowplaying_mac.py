@@ -1,12 +1,12 @@
-"""The system's media controls on macOS (R7.8, A4.5): Now Playing in Control Centre and the media
+"""The system's media controls on macOS (R7.8, A4.5): Now Playing in Control Center and the media
 keys, through PyObjC's MediaPlayer (`pyobjc-framework-MediaPlayer`): `MPNowPlayingInfoCenter`
 shows the song, its cover and where it is, and `MPRemoteCommandCenter`'s commands work it.
 
 `NowPlayingMac` maps what controls.py says onto the two and their commands onto Commands; it is
-given the centres and the framework's names it uses (`Names`), so a test hands it fakes on any
+given the centers and the framework's names it uses (`Names`), so a test hands it fakes on any
 platform. macOS moves the time shown on by itself from the elapsed time and the rate given, so the
 position is given when the state changes or the song is sought. What only a Mac can show, Control
-Centre itself, is tier 3's."""
+Center itself, is tier 3's."""
 
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ class NowPlayingMac:
         return handle
 
     def _moved(self, event: Any) -> int:
-        """The position moved in Control Centre (MPChangePlaybackPositionCommandEvent)."""
+        """The position moved in Control Center (MPChangePlaybackPositionCommandEvent)."""
         track = self._song.track if self._song is not None else ""
         self._send(Command(SET_POSITION, float(event.positionTime()), track))
         return self._names.success

@@ -15,7 +15,7 @@ Item {
     signal clicked()
     signal menu(bool byKey)  // by the right button, or by the Menu key or Shift+F10 (R18.2)
     signal renamed(string name)
-    signal cancelled()
+    signal canceled()
     required property string name
     required property string count
     property bool active
@@ -112,7 +112,7 @@ Item {
         onVisibleChanged: if (visible) { text = item.name; forceActiveFocus(); selectAll() }
         Keys.onReturnPressed: item.renamed(field.text)
         Keys.onEnterPressed: item.renamed(field.text)
-        Keys.onEscapePressed: item.cancelled()
+        Keys.onEscapePressed: item.canceled()
         onActiveFocusChanged: if (!activeFocus && item.editing) item.renamed(field.text)
     }
     DragCard {  // the drag held still by the tour (P01): its card under the playlist

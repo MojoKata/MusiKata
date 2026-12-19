@@ -3,11 +3,11 @@ import QtQuick.Controls.Basic
 import "."
 
 // Settings › Sync (R13.12, R20.6, S06-settings-sync), its rows in R20.6's order: Sync on or off,
-// with the line before it is first turned on (R20.5); Name and port, this computer's colour, name
+// with the line before it is first turned on (R20.5); Name and port, this computer's color, name
 // and port and its address, or why the port can't be opened (R20.4); Unpair this computer while
 // the library is paired (R20.12), which asks first; Find computers and Add by address…, what Find
 // computers found, each row picked to pair with it, "Paired" or "Added" its pill (R20.10), and the
-// addresses added (R20.3); the list of copies, each with its colour and Unpair, which asks first,
+// addresses added (R20.3); the list of copies, each with its color and Unpair, which asks first,
 // and the note on unpairing (R20.12), only while there are any, or in its place the notice of this
 // computer unpaired or gone (S11), closed by its ×; Refused, a line per key refused with Pair
 // again, Explain and Dismiss (A8.6), only while there are any; and the firewall help (R20.5), with
@@ -73,15 +73,15 @@ Column {
         }
     }
 
-    component Swatch: Rectangle {  // a computer's colour in Sync's listings (R20.12): a click picks another
+    component Swatch: Rectangle {  // a computer's color in Sync's listings (R20.12): a click picks another
         id: swatch
-        property int colour: 0
+        property int place: 0
         property string tip: ""
-        property string computer: ""  // whose colour: "" draws it only
+        property string computer: ""  // whose color: "" draws it only
         width: 14
         height: 14
         radius: 4
-        color: Theme.computers[swatch.colour % Theme.computers.length]
+        color: Theme.computers[swatch.place % Theme.computers.length]
         border.color: (Theme.keyboard && swatch.activeFocus) ? Theme.accentHi : Qt.rgba(1, 1, 1, 0.25)
         activeFocusOnTab: swatch.computer !== "" && page.shown.paired
         Accessible.role: swatch.computer !== "" ? Accessible.Button : Accessible.Graphic
@@ -90,7 +90,7 @@ Column {
             if (swatch.computer === "" || !page.shown.paired)
                 return
             picker.computer = swatch.computer
-            picker.chosen = swatch.colour
+            picker.chosen = swatch.place
             picker.parent = swatch
             picker.open()
         }
@@ -103,9 +103,9 @@ Column {
         ToolTip.delay: 400
     }
 
-    Popup {  // a swatch's picker (R20.12, S06): the palette's colours, two rows of four, the one chosen checked
+    Popup {  // a swatch's picker (R20.12, S06): the palette's colors, two rows of four, the one chosen checked
         id: picker
-        objectName: "syncColourPicker"
+        objectName: "syncColorPicker"
         property string computer: ""
         property int chosen: 0
         x: -12
@@ -133,7 +133,7 @@ Column {
                     Accessible.name: page.shown.palette[choice.index] || ""
                     Accessible.checkable: true
                     Accessible.checked: choice.index === picker.chosen
-                    function choose() { page.sync.setColour(picker.computer, choice.index); picker.close() }
+                    function choose() { page.sync.setColor(picker.computer, choice.index); picker.close() }
                     Keys.onSpacePressed: choice.choose()
                     Keys.onReturnPressed: choice.choose()
                     Icon {
@@ -287,7 +287,7 @@ Column {
             Swatch {
                 objectName: "syncSwatch"
                 anchors.verticalCenter: parent.verticalCenter
-                colour: page.shown.colour
+                place: page.shown.color
                 computer: page.shown.computer
                 tip: qsTr("Color in Sync's listings")
             }
@@ -657,7 +657,7 @@ Column {
                         objectName: "syncCopySwatch_" + copyRow.index
                         x: 36
                         y: 13
-                        colour: copyRow.modelData.colour
+                        place: copyRow.modelData.color
                         computer: copyRow.modelData.computer
                         tip: qsTr("Color in Sync's listings")
                     }

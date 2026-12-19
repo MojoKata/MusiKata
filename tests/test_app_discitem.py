@@ -25,12 +25,12 @@ SIDE = discitem.DESIGN  # the mockup's size: its lengths as they are
 
 def test_the_rays_start_at_the_top_and_go_clockwise_each_its_levels_length():
     lines = discitem.rays(np.array([0.0, 1.0, 0.5, 0.0], np.float32), SIDE)
-    centre = SIDE / 2
+    center = SIDE / 2
     x0, y0, x1, y1 = lines[0]
-    assert x0 == pytest.approx(centre) and y0 == pytest.approx(centre - discitem.RAY_FROM)
-    assert centre - y1 == pytest.approx(discitem.RAY_FROM + discitem.RAY_STUB)  # quiet: its stub
+    assert x0 == pytest.approx(center) and y0 == pytest.approx(center - discitem.RAY_FROM)
+    assert center - y1 == pytest.approx(discitem.RAY_FROM + discitem.RAY_STUB)  # quiet: its stub
     x0, y0, x1, y1 = lines[1]  # a quarter of the way round, clockwise: on the right
-    assert y0 == pytest.approx(centre) and x0 > centre
+    assert y0 == pytest.approx(center) and x0 > center
     assert x1 - x0 == pytest.approx(discitem.RAY_STUB + discitem.RAY_REACH)  # a full band
     assert lines[2][3] - lines[2][1] == pytest.approx(discitem.RAY_STUB + discitem.RAY_REACH / 2)
     half = discitem.rays(np.ones(4, np.float32), SIDE / 2)  # at half the size, half the lengths
@@ -71,13 +71,13 @@ def test_under_the_pointer_the_ring_and_its_arc_are_thicker():
     assert np.hypot(arc[:, 0] - SIDE / 2, arc[:, 1] - SIDE / 2).max() == pytest.approx(
         discitem.RING + width / 2, abs=1e-3
     )
-    levels, colours = (
+    levels, colors = (
         np.zeros(discitem.RAYS, np.float32),
         np.full((discitem.RAYS, 4), 255, np.uint8),
     )
     track, done = QColor("#323744"), QColor("#4ade80")
-    plain = discitem.painted(levels, 0.25, 212, colours, track, done, 1)
-    thick = discitem.painted(levels, 0.25, 212, colours, track, done, 1, discitem.HOT)
+    plain = discitem.painted(levels, 0.25, 212, colors, track, done, 1)
+    thick = discitem.painted(levels, 0.25, 212, colors, track, done, 1, discitem.HOT)
     edge = (106 + 80 + 2, 106)  # just outside the plain ring, inside the thick one
     assert plain.pixelColor(*edge).green() < 100 < thick.pixelColor(*edge).green()
 
@@ -97,25 +97,25 @@ def test_a_press_on_the_ring_seeks_to_its_angle_clockwise_from_the_top():
     assert on(c / 2 + 40, c / 2, SIDE / 2)  # at half the size, half the reach
 
 
-def test_its_vertices_are_the_ring_the_arc_then_the_rays_each_in_its_colour():
+def test_its_vertices_are_the_ring_the_arc_then_the_rays_each_in_its_color():
     levels = np.array([1.0, 0.0, 0.5], np.float32)
-    colours = np.array([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 128]], np.uint8)
+    colors = np.array([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 128]], np.uint8)
     track, done = QColor("#323744"), QColor("#4ade80")
-    v = discitem.disc_vertices(levels, 0.5, SIDE, colours, track, done)
+    v = discitem.disc_vertices(levels, 0.5, SIDE, colors, track, done)
     ring, arc = discitem.STEPS * 6, discitem.STEPS // 2 * 6
     assert len(v) == ring + arc + 3 * 6
     assert tuple(v["rgba"][0]) == (0x32, 0x37, 0x44, 255)
     assert tuple(v["rgba"][ring]) == (0x4A, 0xDE, 0x80, 255)
     assert tuple(v["rgba"][ring + arc]) == (255, 0, 0, 255)
     assert tuple(v["rgba"][-1]) == (0, 0, 128, 128)  # premultiplied
-    nothing = discitem.disc_vertices(np.zeros(0, np.float32), 0, SIDE, colours[:0], track, done)
+    nothing = discitem.disc_vertices(np.zeros(0, np.float32), 0, SIDE, colors[:0], track, done)
     assert len(nothing) == ring
 
 
 def test_painted_for_the_software_renderer_the_arc_shows_what_has_played():
     levels = np.zeros(discitem.RAYS, np.float32)
-    colours = np.full((discitem.RAYS, 4), 255, np.uint8)
-    image = discitem.painted(levels, 0.25, 212, colours, QColor("#323744"), QColor("#4ade80"), 1)
+    colors = np.full((discitem.RAYS, 4), 255, np.uint8)
+    image = discitem.painted(levels, 0.25, 212, colors, QColor("#323744"), QColor("#4ade80"), 1)
     assert image.width() == 212
     right = image.pixelColor(106 + 80, 106)  # a quarter of the way round: played
     left = image.pixelColor(106 - 80, 106)  # three quarters: not yet
@@ -150,7 +150,7 @@ def shown(view, qtbot, player):
         "import QtQuick\nimport MusiKata\nRectangle { width: 240; height: 240; color: '#12151b'\n"
         "  property bool on: false\n"
         "  Disc { objectName: 'd'; x: 14; y: 14; width: 212; height: 212; player: thePlayer;"
-        " playing: parent.on; progress: 0.25; colours: ['#22d3ee', '#a78bfa', '#f472b6'];"
+        " playing: parent.on; progress: 0.25; colors: ['#22d3ee', '#a78bfa', '#f472b6'];"
         " track: '#323744'; done: '#4ade80' } }"
     )
     view.setSource(QUrl("data:text/plain," + qml))
@@ -189,8 +189,8 @@ def test_its_vertices_are_copied_into_one_geometry_node(view, qtbot):
     assert node.geometry().vertexCount() == len(item._disc)
     raw = ctypes.string_at(int(node.geometry().vertexData()), item._disc.nbytes)
     assert raw == item._disc.tobytes() and item._disc_node(node) is node
-    item.setProperty("colours", [])  # none: white rays
-    assert tuple(item._ray_colours()[0]) == (255, 255, 255, 255)
+    item.setProperty("colors", [])  # none: white rays
+    assert tuple(item._ray_colors()[0]) == (255, 255, 255, 255)
     plain = len(item._disc)
     item.setProperty("hot", True)  # under the pointer: the ring thicker, as many triangles
     assert item.property("hot") and len(item._disc) == plain

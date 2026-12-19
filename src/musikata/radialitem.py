@@ -6,16 +6,16 @@ minimized or paused, the last frame kept).
 
 The ring is a fifth of its window's shorter side across (R11.5.1, `radial.ring_across`), in the
 interface's pixels, so at any Text size it is the same share of the window (R18.3), followed as the
-window is resized, unless `across` gives its size (the mini player's, R15.3); it is centred in the
+window is resized, unless `across` gives its size (the mini player's, R15.3); it is centered in the
 item, and a full band's ray reaches `edge` pixels from the item's nearer edge (a share of its
 shorter side by default), so as Now Playing's view grows into the room of the bar slid away
-(R11.4.2) the ring keeps its size and its centre glides down with the view's middle.
+(R11.4.2) the ring keeps its size and its center glides down with the view's middle.
 
 It builds its geometry for the scene graph as the Disc does (discitem.py): one geometry node of
-triangles coloured per vertex (A5.3), about 2,700 to 3,000 triangles a frame at 96 bands. Qt
+triangles colored per vertex (A5.3), about 2,700 to 3,000 triangles a frame at 96 bands. Qt
 Quick's software renderer draws no custom geometry, so there the same parts are painted into an
 image shown by one image node made at the first render (`painted`): the glows as gradients and
-polygons, the rays as round-ended lines, the curve and the ring as lines in their colours."""
+polygons, the rays as round-ended lines, the curve and the ring as lines in their colors."""
 
 from __future__ import annotations
 
@@ -47,16 +47,16 @@ from .waveitem import VERTEX, attributes, fill, image_node, premultiplied
 
 STOPS = (QColor("#22d3ee"), QColor("#a78bfa"), QColor("#f472b6"))  # R6.2's gradient, by default
 BETWEEN_ALPHA = (radial.GLOW_IN + radial.GLOW_OUT) / 2  # the software renderer's one shade of it
-PIECES = 32  # the software renderer's stretches of a ring's line, each in one colour
+PIECES = 32  # the software renderer's stretches of a ring's line, each in one color
 
 
-def rgb_of(colours: list[QColor]) -> list[radial.Rgb]:
-    """Colours as the core's (r, g, b) rows."""
-    return [(c.red(), c.green(), c.blue()) for c in colours]
+def rgb_of(colors: list[QColor]) -> list[radial.Rgb]:
+    """Colors as the core's (r, g, b) rows."""
+    return [(c.red(), c.green(), c.blue()) for c in colors]
 
 
 def vertices_of(frame: radial.Parts, stops: list[QColor]) -> NDArray[np.void]:
-    """The frame's triangles as the geometry node's vertices (VERTEX rows), their colours along
+    """The frame's triangles as the geometry node's vertices (VERTEX rows), their colors along
     the gradient of `stops`, premultiplied as the scene graph takes them."""
     xy, rgba = radial.vertices(frame, rgb_of(stops))
     out = np.zeros(len(xy), VERTEX)
@@ -66,13 +66,13 @@ def vertices_of(frame: radial.Parts, stops: list[QColor]) -> NDArray[np.void]:
     return out
 
 
-def _qcolour(rgba: NDArray[np.uint8]) -> QColor:
+def _qcolor(rgba: NDArray[np.uint8]) -> QColor:
     r, g, b, a = (int(v) for v in rgba)
     return QColor(r, g, b, a)
 
 
-def _line(painter: QPainter, points: NDArray[np.float32], colour: QColor, width: float) -> None:
-    pen = QPen(colour, width)
+def _line(painter: QPainter, points: NDArray[np.float32], color: QColor, width: float) -> None:
+    pen = QPen(color, width)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(pen)
@@ -83,7 +83,7 @@ def painted(frame: radial.Parts, stops: list[QColor], size: tuple[int, int],
             ratio: float) -> QImage:  # fmt: skip
     """The frame painted into an image of `size` (in the item's pixels) at the display's pixel
     `ratio`, for Qt Quick's software renderer: the middle's glow as a radial gradient, the glow out
-    to the curve a polygon a band, the rays round-ended, the curve a line a band in its colour,
+    to the curve a polygon a band, the rays round-ended, the curve a line a band in its color,
     and each of the ring's strokes in PIECES lines."""
     width, height = (max(1, math.ceil(v * ratio)) for v in size)
     image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
@@ -95,7 +95,7 @@ def painted(frame: radial.Parts, stops: list[QColor], size: tuple[int, int],
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
     places = np.array([0.5, 0.0], np.float32)
-    mid, start = (_qcolour(c) for c in radial.colours(places, frame.middle, rgb))
+    mid, start = (_qcolor(c) for c in radial.colors(places, frame.middle, rgb))
     start.setAlphaF(start.alphaF() / 2)
     glow = QRadialGradient(lay.cx, lay.cy, max(1e-3, lay.radius * radial.MIDDLE))
     glow.setColorAt(0.0, mid)
@@ -106,7 +106,7 @@ def painted(frame: radial.Parts, stops: list[QColor], size: tuple[int, int],
                         lay.radius * radial.MIDDLE)  # fmt: skip
     count = len(frame.rays)
     sub = radial.per_stretch(count) if count else 1
-    shades = radial.colours(frame.ray_places, BETWEEN_ALPHA, rgb)
+    shades = radial.colors(frame.ray_places, BETWEEN_ALPHA, rgb)
     for i in range(count):
         stretch = frame.curve[i * sub : (i + 1) * sub + 1]
         if i == count - 1:
@@ -114,24 +114,24 @@ def painted(frame: radial.Parts, stops: list[QColor], size: tuple[int, int],
         a = np.arctan2(stretch[:, 1] - lay.cy, stretch[:, 0] - lay.cx)
         inner = np.stack([lay.cx + lay.radius * np.cos(a), lay.cy + lay.radius * np.sin(a)], 1)
         outline = [*stretch.tolist(), *inner[::-1].tolist()]
-        painter.setBrush(QBrush(_qcolour(shades[i])))
+        painter.setBrush(QBrush(_qcolor(shades[i])))
         painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in outline]))
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    for line, colour in zip(frame.rays, radial.colours(frame.ray_places, radial.RAY_ALPHA, rgb),
+    for line, color in zip(frame.rays, radial.colors(frame.ray_places, radial.RAY_ALPHA, rgb),
                             strict=True):  # fmt: skip
-        _line(painter, line.reshape(2, 2), _qcolour(colour), frame.ray_width)
-    curve_colours = radial.colours(frame.ray_places, 1.0, rgb)
+        _line(painter, line.reshape(2, 2), _qcolor(color), frame.ray_width)
+    curve_colors = radial.colors(frame.ray_places, 1.0, rgb)
     for i in range(count):
         stretch = frame.curve[i * sub : (i + 1) * sub + 1]
         if i == count - 1:
             stretch = np.concatenate([stretch, frame.curve[:1]])
-        _line(painter, stretch, _qcolour(curve_colours[i]), radial.CURVE_WIDTH * lay.k)
+        _line(painter, stretch, _qcolor(curve_colors[i]), radial.CURVE_WIDTH * lay.k)
     for stroke in frame.strokes:
         points = np.concatenate([stroke.points, stroke.points[:1]])
         step = max(1, math.ceil(len(stroke.points) / PIECES))
         for at in range(0, len(stroke.points), step):
-            colour = radial.colours(stroke.places[at : at + 1], stroke.alpha, rgb)[0]
-            _line(painter, points[at : at + step + 1], _qcolour(colour), stroke.width)
+            color = radial.colors(stroke.places[at : at + 1], stroke.alpha, rgb)[0]
+            _line(painter, points[at : at + step + 1], _qcolor(color), stroke.width)
     painter.end()
     return image
 
@@ -141,10 +141,10 @@ class Radial(Paced):
     round a ring of its `kind` (R11.5.2; "plate", no ring, round Radial cymatic's sand plate,
     R15.3), `across` pixels across or a fifth of its window's
     shorter side when 0 (R11.5.1), its full rays `edge` pixels from the item's edge or a share of
-    its shorter side when negative, in the gradient of `colours` (R6.2's cyan, violet and pink)."""
+    its shorter side when negative, in the gradient of `colors` (R6.2's cyan, violet and pink)."""
 
     kindChanged = Signal()
-    lookChanged = Signal()  # across, edge, colours
+    lookChanged = Signal()  # across, edge, colors
 
     def __init__(self, parent: QQuickItem | None = None) -> None:
         super().__init__(parent)
@@ -152,7 +152,7 @@ class Radial(Paced):
         self._levels = np.zeros(self._bands, np.float32)
         self._across = 0.0
         self._edge = -1.0
-        self._colours = list(STOPS)
+        self._colors = list(STOPS)
         self._parts = radial.parts(self._levels, self._motion, radial.place(0, 0, 0))
         self._vertices = np.zeros(0, VERTEX)
 
@@ -176,10 +176,10 @@ class Radial(Paced):
             self.lookChanged.emit()
             self._reshape()
 
-    def _set_colours(self, colours: list[object]) -> None:
-        found = [QColor(c) for c in colours or []] or list(STOPS)
-        if [c.rgba() for c in found] != [c.rgba() for c in self._colours]:
-            self._colours = found
+    def _set_colors(self, colors: list[object]) -> None:
+        found = [QColor(c) for c in colors or []] or list(STOPS)
+        if [c.rgba() for c in found] != [c.rgba() for c in self._colors]:
+            self._colors = found
             self.lookChanged.emit()
             self._reshape()
 
@@ -191,7 +191,7 @@ class Radial(Paced):
     kind = QtProperty(str, lambda self: self._motion.kind, _set_kind, notify=kindChanged)
     across = QtProperty(float, lambda self: self._across, _set_across, notify=lookChanged)
     edge = QtProperty(float, lambda self: self._edge, _set_edge, notify=lookChanged)
-    colours = QtProperty(list, lambda self: self._colours, _set_colours, notify=lookChanged)
+    colors = QtProperty(list, lambda self: self._colors, _set_colors, notify=lookChanged)
 
     # ---------- a frame ----------
 
@@ -232,7 +232,7 @@ class Radial(Paced):
         if not hasattr(self, "_motion"):  # Paced's own making, before this one's
             return
         self._parts = radial.parts(self._levels, self._motion, self._layout())
-        self._vertices = vertices_of(self._parts, self._colours)
+        self._vertices = vertices_of(self._parts, self._colors)
         self.update()
 
     # ---------- the scene graph's sync (the render thread, the GUI thread waiting) ----------
@@ -243,12 +243,12 @@ class Radial(Paced):
             return old if old is not None else QSGNode()
         if window.rendererInterface().graphicsApi() == QSGRendererInterface.GraphicsApi.Software:
             size = (max(1, math.ceil(self.width())), max(1, math.ceil(self.height())))
-            image = painted(self._parts, self._colours, size, ratio_of(window))
+            image = painted(self._parts, self._colors, size, ratio_of(window))
             return image_node(old, window, image, size)
         return self._geometry_node(old)
 
     def _geometry_node(self, old: QSGNode | None) -> QSGNode:
-        """One geometry node: the triangles, coloured per vertex."""
+        """One geometry node: the triangles, colored per vertex."""
         node = old if isinstance(old, QSGGeometryNode) else None
         if node is None:
             node = QSGGeometryNode()

@@ -1,9 +1,9 @@
-"""Draws the MusiKata design mockups as 256-colour PNGs, dark theme.
+"""Draws the MusiKata design mockups as 256-color PNGs, dark theme.
 
     python docs/mockups/src/render.py [name-filter ...]
 
-Needs PySide6 (QPainter, run offscreen) and Pillow (the 256-colour quantizing). Each screen is
-drawn at 1280 x 800 and saved at twice its pixels to docs/mockups/<name>.png. The colours are
+Needs PySide6 (QPainter, run offscreen) and Pillow (the 256-color quantizing). Each screen is
+drawn at 1280 x 800 and saved at twice its pixels to docs/mockups/<name>.png. The colors are
 the design tokens of the requirements' R6.2 (THEME below); the music, artists and albums are
 made up, and the album art is drawn from a seed. What each screen shows is in
 docs/mockups/README.md.
@@ -39,12 +39,12 @@ from PySide6.QtGui import (  # noqa: E402
 OUT = Path(__file__).resolve().parents[1]
 # the .dmg's window (X06) is drawn by the build's own script, so the mockup shows what is built
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-# the colour palettes (R6.2.3) are the app's own
+# the color palettes (R6.2.3) are the app's own
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
 W, H, SCALE = 1280, 800, 2
 SANS, MONO = "Noto Sans", "Noto Sans Mono"
 
-# Design tokens, dark (R6.2). Light is derived later; dark is the design target. The colours that are a
+# Design tokens, dark (R6.2). Light is derived later; dark is the design target. The colors that are a
 # palette's are Neon's, the look before the palettes; the screens of EMBER are drawn in the default's
 C = {
     "bg": "#0e1014", "side": "#12151b", "surface": "#171a21", "raised": "#1e222b", "hover": "#252a35",
@@ -61,7 +61,7 @@ EMBER = ("G01", "S05", "X06")  # the palettes' picker and what #218 changed
 
 
 def wear(name):
-    """Every colour drawn from here on as the palette `name` has it in the dark theme (R6.2.3)."""
+    """Every color drawn from here on as the palette `name` has it in the dark theme (R6.2.3)."""
     from musikata import palettes
     own = palettes.of(name)
     C.update({k: own["dark"][k] for k in palettes.TOKENS})
@@ -141,7 +141,7 @@ def font(size, weight=400, mono=False):
 
 
 def text(p, x, y, s, size=13, color="text", weight=400, w=2000, h=None, align="left", mono=False, middle=False):
-    """Text in the box (x, y, w, h), centred vertically, cut at its end to fit (in its middle when
+    """Text in the box (x, y, w, h), centered vertically, cut at its end to fit (in its middle when
     `middle`); returns its drawn width."""
     f = font(size, weight, mono)
     p.setFont(f)
@@ -560,8 +560,8 @@ def art(p, x, y, sz, seed, r=10, border=True):
         rect(p, x, y, sz, sz, r, None, col("#ffffff", 0.06))
 
 
-def art_colour(seed):
-    """The cover's main colour, for tinting (R6.2.2)."""
+def art_color(seed):
+    """The cover's main color, for tinting (R6.2.2)."""
     return PALETTES[random.Random(seed).randrange(len(PALETTES))][1]
 
 
@@ -1074,7 +1074,7 @@ def l18_first_scan(p):
 
 def x05_about(p):
     """About MusiKata (R6.6), from the ⋮ menu over Albums: the app's icon, name and version, what it
-    is, its licence, the project's page as a link, the release key's fingerprint (once the key is
+    is, its license, the project's page as a link, the release key's fingerprint (once the key is
     made; no row before), Third-party notices (opened in the system's viewer) and Close."""
     l01_albums(p)
     rect(p, 0, 0, W, H, 0, col("scrim", 0.62))
@@ -1309,7 +1309,7 @@ def l02_album(p):
     sidebar(p, "Albums")
     x0 = SIDE_W + 28
     g = QLinearGradient(0, 0, 0, 346)
-    g.setColorAt(0, col(art_colour(113), 0.5)); g.setColorAt(1, col("bg", 0.0))
+    g.setColorAt(0, col(art_color(113), 0.5)); g.setColorAt(1, col("bg", 0.0))
     rect(p, SIDE_W, 0, W - SIDE_W, 346, 0, g)
     header(p, None, "6 of 14 songs", back="Albums", typed="rating:>=4", toggles=False, sort=None)
     window_buttons(p)
@@ -1530,7 +1530,7 @@ def mosaic(p, x, y, sz, seeds, r=10, gap=2):
     for (bx, by, bw, bh), seed in zip(boxes, seeds[:4]):
         p.save()
         p.setClipRect(QRectF(bx, by, bw, bh), Qt.IntersectClip)
-        side = max(bw, bh)   # a centre crop of the cover
+        side = max(bw, bh)   # a center crop of the cover
         art(p, bx + (bw - side) / 2, by + (bh - side) / 2, side, seed, 0, border=False)
         p.restore()
     p.restore()
@@ -1580,7 +1580,7 @@ def folder_grid(p, folders, x0, y0, hover=None, playing=None, big=False):
 def selection_bar(p, cx, by, head, actions, hover=None):
     """The floating selection bar, compact (#152): what is selected ("2 songs", "2 folders · 66
     songs"), then each action an icon-only button (its name in its tooltip), then ×. `actions` are
-    (name, icon); `hover`, the name of the one under the pointer. Returns each button's centre."""
+    (name, icon); `hover`, the name of the one under the pointer. Returns each button's center."""
     hw = tw(head, 13, 600)
     w = 18 + hw + 14 + 36 * len(actions) + 10 + 36 + 4
     x = cx - w / 2
@@ -1620,9 +1620,9 @@ LUMEN_FILES = [
 
 
 def folder_card(p, x, y, cw, ch, name, sub, pics, st, on=False, playing=False):
-    """A folder in Cards (R2.9.4): a card tinted by its cover's colour, its cover, name, what's
+    """A folder in Cards (R2.9.4): a card tinted by its cover's color, its cover, name, what's
     beneath it and its state chip; `on`, selected; `playing`, holding the song playing (#146)."""
-    tint = art_colour(pics[0]) if pics else "#94a3b8"
+    tint = art_color(pics[0]) if pics else "#94a3b8"
     rect(p, x, y, cw, ch, 14, grad(x, y, x + cw, y + ch, [(0, col(tint, 0.26)), (1, col(tint, 0.05))]),
          "accent" if on else col(tint, 0.32), 1.8 if on else 1.0)
     mosaic(p, x + 12, y + 12, ch - 24, pics, 8)
@@ -1747,7 +1747,7 @@ def option_sheet(p, title, sub, notes, nx, nw):
         y += para(p, nx + 12, y, nw - 12, n, 12, "#c9cdd8") + 10
 
 
-def labelled(p, x, y, label, what=None, w=480):
+def labeled(p, x, y, label, what=None, w=480):
     lw = text(p, x, y, label, 12.5, "text", 700, h=20, w=w)
     if what:
         text(p, x + lw + 8, y, what, 12, "muted", h=20, w=w - lw - 8)
@@ -1913,7 +1913,7 @@ def e_view(p, which, mode, tip=False, selected=(), hover=None, playing=None, x1=
     window(p)
     sidebar(p, "Folders", attention=attention)
     g = QLinearGradient(0, 0, 0, 300)
-    g.setColorAt(0, col(art_colour(f["pics"][0]), 0.30)); g.setColorAt(1, col("bg", 0.0))
+    g.setColorAt(0, col(art_color(f["pics"][0]), 0.30)); g.setColorAt(1, col("bg", 0.0))
     rect(p, SIDE_W, 0, x1 - SIDE_W, 300, 0, g)
     narrow = x1 < W
     header(p, None, f["sub"], x1=x1, crumbs=f["crumbs"], search="Search" if narrow else "Search folders",
@@ -2174,7 +2174,7 @@ def four_modes_e(p, which):
     for i in range(4):
         r_, c_ = divmod(i, 2)
         x, y = 24 + c_ * (cw + 20), 62 + r_ * (ch + 34)
-        labelled(p, x, y, MODE_NAMES[i], ("a tooltip on a mark" if i == 1 else None), w=cw)
+        labeled(p, x, y, MODE_NAMES[i], ("a tooltip on a mark" if i == 1 else None), w=cw)
         zoomed(p, x, y + 22, VIEW, lambda q, i=i: e_view(q, which, i, tip=i == 1), k)
 
 
@@ -2216,7 +2216,7 @@ PREVIEW_ROW, PREVIEW_PLAYING = 1, 0.35  # T01's row previewed (R7.11), and how f
 
 
 def preview_button(p, cx, cy, progress=None, r=12):
-    """A preview player (R7.11) centred at (cx, cy): ▶ at rest; ⏸ while it plays, a 2 px arc in the
+    """A preview player (R7.11) centered at (cx, cy): ▶ at rest; ⏸ while it plays, a 2 px arc in the
     accent round its circle from the top clockwise, `progress` of the way round (none at 0)."""
     if progress is None:
         icon(p, "play", cx, cy, 13, "accent")
@@ -2239,7 +2239,7 @@ def icon_button(p, x, y, ic, h=30, hover=False, color="accentHi"):
 
 
 def pill(p, x, y, label, h=20, w=None):
-    """A copy's tag (#152): a word in its colour on a soft fill; returns its width."""
+    """A copy's tag (#152): a word in its color on a soft fill; returns its width."""
     fg, bg = COPY_TAGS[label]
     w = w or tw(label, 11, 600) + 16
     rect(p, x, y, w, h, h / 2, bg)
@@ -2302,7 +2302,7 @@ FIXES = {
 
 
 def icon_row(p, x, y, icons, hover=None):
-    """A card's buttons, icon-only, Ignore last (rightmost); returns each one's centre."""
+    """A card's buttons, icon-only, Ignore last (rightmost); returns each one's center."""
     at = {}
     for ic in icons:
         w = icon_button(p, x, y, ic, hover=ic == hover)
@@ -2315,7 +2315,7 @@ def problem_card(p, x, y, w, head, sub=None, tone="warn", quiet=False, body=None
                  icons=(), hover=None, border="border"):
     """A card of the Problems panel (#152): its heading (a suggestion's muted, with no amber), a line
     of words, what it lists (`content(p, x, y, w)`, `content_h` tall), and its fixes' icon-only
-    buttons, Ignore last. Returns its height and each button's centre."""
+    buttons, Ignore last. Returns its height and each button's center."""
     cx, cw = x + 12, w - 24
     bh = QFontMetricsF(font(12.5)).boundingRect(QRectF(0, 0, cw - 26, 400), Qt.TextWordWrap, body).height() \
         if body else 0
@@ -2450,7 +2450,7 @@ def l31_problems_group(p):
 
 
 def l35_cards(p):
-    """L35's cards in their three columns; returns where the lowest ends and the hammer's centre."""
+    """L35's cards in their three columns; returns where the lowest ends and the hammer's center."""
     xs = (24, 340, 656)
     w = 300
     hover_at = None
@@ -2487,12 +2487,12 @@ def l35_cards(p):
 
 
 def l35_problems_cards(p):
-    """The Problems panel's cards, one of each kind, side by side on the panel's colour; the
+    """The Problems panel's cards, one of each kind, side by side on the panel's color; the
     pointer on Fix encoding…'s hammer, its tooltip."""
     option_sheet(p, "The Problems panel's cards", "#152, decided Dec 4, and #155: each problem a card, its fixes "
                  "icon-only buttons whose tooltips say what they do, Ignore last; suggestions quieter, with no Ignore",
                  [], W, 0)
-    scratch = QImage(W, H, QImage.Format_RGB32)   # a dry run, for the height of the panel's colour behind them
+    scratch = QImage(W, H, QImage.Format_RGB32)   # a dry run, for the height of the panel's color behind them
     q = QPainter(scratch)
     bottom, _ = l35_cards(q)
     q.end()
@@ -2840,7 +2840,7 @@ GENRES = [("Electronic", 214, 18), ("Indie Rock", 187, 15), ("Jazz", 142, 13),
 
 
 def g01_genres(p):
-    """Genres (R9.1): its tiles in the palette's eight colours (R6.2.3), Ember's, one a genre."""
+    """Genres (R9.1): its tiles in the palette's eight colors (R6.2.3), Ember's, one a genre."""
     from musikata import palettes
     tones = palettes.of("ember")["dark"]["tiles"]
     window(p)
@@ -2896,7 +2896,7 @@ VIZ_ICON = dict(v for v in VIZ if v)
 
 
 DD_W, LY_W, EQ_W = 236, 100, 40
-DD_X = W / 2 - (DD_W + 10 + LY_W + 10 + EQ_W) / 2   # the picker, the Lyrics switch and Equalizer, centred together
+DD_X = W / 2 - (DD_W + 10 + LY_W + 10 + EQ_W) / 2   # the picker, the Lyrics switch and Equalizer, centered together
 
 
 def np_top(p, lab, menu=False, lyrics=False, eq=False):
@@ -3068,8 +3068,8 @@ def rest_progress(p):
 
 
 def closed_curve(pts):
-    """A smooth closed curve through `pts` (Catmull-Rom), one cubic per pair of neighbours: the
-    segments, so each can take its own colour."""
+    """A smooth closed curve through `pts` (Catmull-Rom), one cubic per pair of neighbors: the
+    segments, so each can take its own color."""
     n = len(pts)
     segs = []
     for i in range(n):
@@ -3090,11 +3090,11 @@ def scope_wave(t):
 
 
 def ring_polar(p, cx, cy, fn, width, alpha=1.0, steps=360):
-    """A closed curve r = fn(t), t clockwise from the top, coloured mirrored as the app draws it
+    """A closed curve r = fn(t), t clockwise from the top, colored mirrored as the app draws it
     (radial.py): cyan at the top to pink at the foot down both sides, so the ring has no seam."""
     for k in range(steps):
         t0, t1 = k / steps * 2 * math.pi, (k + 1) / steps * 2 * math.pi
-        c = theme_colour(min(k + 0.5, steps - k - 0.5) / (steps / 2))
+        c = theme_color(min(k + 0.5, steps - k - 0.5) / (steps / 2))
         c.setAlphaF(alpha)
         p.setPen(QPen(c, width, Qt.SolidLine, Qt.RoundCap))
         r0, r1 = fn(t0), fn(t1)
@@ -3103,7 +3103,7 @@ def ring_polar(p, cx, cy, fn, width, alpha=1.0, steps=360):
 
 
 def middle_glow(p, cx, cy, r, a):
-    """The soft glow in the ring's middle, in the gradient's colours (R11.5)."""
+    """The soft glow in the ring's middle, in the gradient's colors (R11.5)."""
     g = QRadialGradient(cx, cy, r)
     g.setColorAt(0, col("accent", a)); g.setColorAt(0.7, col("cyan", a * 0.35)); g.setColorAt(1, col("cyan", 0.0))
     p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(QPointF(cx, cy), r, r)
@@ -3136,8 +3136,8 @@ RADIAL_GAP = 14                  # from the ring to the rays' start
 def radial_analyzer(p, cx, cy, R, reach, kind, bands=96, gap=RADIAL_GAP, k=1.0, seed=12):
     """A radial analyzer (R11.5, #170): round its ring of radius `R`, the spectrum as rays from
     `gap` beyond it, low to high clockwise from the top, so the lowest and highest bands meet at
-    12 o'clock; each ray at 75 % in its band's colour, a full one `reach` long; a smooth curve
-    through the tips, each stretch in the colours of the rays it joins; a faint glow between the
+    12 o'clock; each ray at 75 % in its band's color, a full one `reach` long; a smooth curve
+    through the tips, each stretch in the colors of the rays it joins; a faint glow between the
     ring and the curve; then the ring of `kind` and the middle's glow. `k` scales the lines."""
     # the Disc's spectrum made fuller: at this length its quiet high bands would leave a side bare
     vals = [0.15 + 0.7 * v ** 0.75 for v in spectrum_values(bands, seed)]
@@ -3158,7 +3158,7 @@ def radial_analyzer(p, cx, cy, R, reach, kind, bands=96, gap=RADIAL_GAP, k=1.0, 
     g.setColorAt(1, col("cyan", 0.03))
     p.setPen(Qt.NoPen); p.setBrush(g); p.drawPath(whole.subtracted(hole))
     for i in range(n):
-        c = theme_colour(i / (n - 1))
+        c = theme_color(i / (n - 1))
         c.setAlphaF(0.75)
         p.setPen(QPen(c, 2.2 * k, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(cx + r0 * math.cos(ang[i]), cy + r0 * math.sin(ang[i])), tips[i])
@@ -3166,7 +3166,7 @@ def radial_analyzer(p, cx, cy, R, reach, kind, bands=96, gap=RADIAL_GAP, k=1.0, 
     for i, seg in enumerate(segs):
         a, b = tips[i], tips[(i + 1) % n]
         lg = QLinearGradient(a, b)
-        lg.setColorAt(0, theme_colour(i / (n - 1))); lg.setColorAt(1, theme_colour(((i + 1) % n) / (n - 1)))
+        lg.setColorAt(0, theme_color(i / (n - 1))); lg.setColorAt(1, theme_color(((i + 1) % n) / (n - 1)))
         p.setPen(QPen(QBrush(lg), 2.6 * k, Qt.SolidLine, Qt.RoundCap))
         p.drawPath(seg)
     inner_ring(p, kind, cx, cy, R, k)
@@ -3217,7 +3217,7 @@ def n16_now_radial_ripple(p):
 
 def n17_now_radial_at_rest(p):
     """N13 at rest, as N11 is N02's: only the analyzer; the bar slid away, the view reaching the
-    window's foot, the ring its size, its centre at the grown view's middle, the rays' reach grown
+    window's foot, the ring its size, its center at the grown view's middle, the rays' reach grown
     with the view (R11.5.1); the thin gradient progress line along the bottom edge."""
     window(p)
     radial_backdrop(p, H)
@@ -3336,7 +3336,7 @@ def disc_sand(note, count, seed=4):
 
 
 def draw_sand(p, cx, cy, rad, pts, size=1.5, buckets=36):
-    """The grains, `rad` pixels a plate unit, each coloured by its angle round the centre,
+    """The grains, `rad` pixels a plate unit, each colored by its angle round the center,
     mirrored: cyan at the top to pink at the foot down both sides, as the radial rings are."""
     t = np.abs(np.arctan2(pts[:, 0], -pts[:, 1])) / math.pi
     b = np.minimum((t * buckets).astype(int), buckets - 1)
@@ -3346,7 +3346,7 @@ def draw_sand(p, cx, cy, rad, pts, size=1.5, buckets=36):
             sel = pts[(b == k) & (kind == g)]
             if not len(sel):
                 continue
-            c = theme_colour((k + 0.5) / buckets)
+            c = theme_color((k + 0.5) / buckets)
             c.setAlphaF(ga)
             p.setPen(QPen(c, size * gs, Qt.SolidLine, Qt.RoundCap))
             p.drawPoints(QPolygonF([QPointF(cx + x * rad, cy + y * rad) for x, y in sel]))
@@ -3584,13 +3584,13 @@ def n08_up_next(p):
     """The Up next popup (R7.2, #161) over Albums, from the bar's queue button: the queue as Now
     Playing has it, in the same order and opened on the song playing, without its buttons (Save
     as playlist… and Clear are Now Playing's), on its own fill and shadow as it floats over the
-    view, centred over the button and pointing down to it, with no x: a click anywhere outside
+    view, centered over the button and pointing down to it, with no x: a click anywhere outside
     it closes it."""
     l01_albums(p)
-    bx, by = W - 280, H - BAR_H + 23  # the queue button: its centre, and its top
+    bx, by = W - 280, H - BAR_H + 23  # the queue button: its center, and its top
     point = 10  # the point down to it, from the popup's foot
     qw, qy = 420, 76
-    qx = min(W - 16 - qw, max(16, bx - qw / 2))  # centred over the button, kept in the window
+    qx = min(W - 16 - qw, max(16, bx - qw / 2))  # centered over the button, kept in the window
     qh = by - 4 - point - qy
     shadow(p, qx, qy, qw, qh, 14, 26)
     p.setPen(Qt.NoPen)
@@ -3622,7 +3622,7 @@ def spectrum_values(n, seed=8):
     return out
 
 
-def theme_colour(f):
+def theme_color(f):
     """The visualizations' gradient (R6.2) at 0..1: cyan, violet, pink."""
     a, b = (col("cyan"), col("accent")) if f < 0.5 else (col("accent"), col("pink"))
     t = f * 2 if f < 0.5 else f * 2 - 1
@@ -3668,7 +3668,7 @@ def mini_chrome_over(p, x, y, w, pin_state=PIN_MINI):
 
 def mini_controls(p, cy, xs, size=15, r=17, light=False, side=None):
     """Every layout's controls (#143): shuffle (on), previous, play/pause, next, repeat (off), then
-    ⋮, its menu, at the x-centres `xs`."""
+    ⋮, its menu, at the x-centers `xs`."""
     side = side or size
     fg, dim = ("#ffffff", col("#ffffff", 0.72)) if light else ("text", "muted")
     sh, pv, pl, nx, rp, mo = xs
@@ -3702,7 +3702,7 @@ def strip_row(p, x, y, w, h, dx, pin_state=PIN_MINI, pin_hover=False):
     """The Strip's row from its spectrum on, `dx` left of where the Strip draws it: the Remote is it."""
     for i, v in enumerate(spectrum_values(10)):
         bh = max(4, v * 24)
-        rect(p, x + 246 - dx + i * 5, y + 40 - bh, 3, bh, 1.5, theme_colour(i / 9))
+        rect(p, x + 246 - dx + i * 5, y + 40 - bh, 3, bh, 1.5, theme_color(i / 9))
     text(p, x + 246 - dx, y + 44, "1:38", 10.5, "muted", mono=True, h=16)
     mini_controls(p, y + 38, [x + c - dx for c in (330, 368, 408, 448, 486, 522)])
     icon(p, "close", x + w - 20, y + 20, 12, "muted")
@@ -3828,7 +3828,7 @@ def mini_card(p, x, y, w=300, cover=True):
     mini_window(p, x, y, w, h, 18, "surface")
     p.save()
     clip_round(p, x, y, w, h, 18)
-    rect(p, x, y, w, h * 0.7, 0, grad(0, y, 0, y + h * 0.7, [(0, col(art_colour(11), 0.32)), (1, col("surface", 0.0))]))
+    rect(p, x, y, w, h * 0.7, 0, grad(0, y, 0, y + h * 0.7, [(0, col(art_color(11), 0.32)), (1, col("surface", 0.0))]))
     if cover:
         art(p, x, y, w, 11, 0, border=False)
         rect(p, x, y + w - 1, w, 1, 0, col("#000000", 0.4))
@@ -3904,7 +3904,7 @@ def mini_disc(p, x, y, w=264, h=320, hover_at=None):
     for i, v in enumerate(vals):
         a = -math.pi / 2 + i / len(vals) * 2 * math.pi
         r0, r1 = R + 13, R + 13 + 3 + v * 16
-        p.setPen(QPen(theme_colour(i / (len(vals) - 1)), 2.2, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(theme_color(i / (len(vals) - 1)), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(cx + r0 * math.cos(a), cy + r0 * math.sin(a)),
                    QPointF(cx + r1 * math.cos(a), cy + r1 * math.sin(a)))
     ring = 5.5 if hover_at is not None else 3
@@ -4038,7 +4038,7 @@ def mini_radial_cymatic(p, x, y, w=264, h=320):
 
 
 def m06_mini_player_radial_cymatic(p):
-    """Radial cymatic (R15.3, #172) beside Radial wave at the same size, on the desktop, centred
+    """Radial cymatic (R15.3, #172) beside Radial wave at the same size, on the desktop, centered
     as M05 lays out its layouts."""
     desktop(p)
     gap = 40
@@ -4397,7 +4397,7 @@ def t05_look_up_tags(p):
 LYRICS = [  # made up for the mockup; "Signal Fires" by Lumen Drift isn't a real song
     ("1:05", "Lanterns on the water line", -2),
     ("1:11", "counting ships that never came", -2),
-    ("1:18", "every harbour keeps a light", -1),
+    ("1:18", "every harbor keeps a light", -1),
     ("1:24", "every light a different name", -1),
     ("1:31", "We were signal fires, burning on the shore", 0),
     ("1:38", "calling out to no one, calling out for more", 1),
@@ -5021,14 +5021,14 @@ def l33_problem_marks(p):
                  "song, amber, red for a file that couldn't be read; a folder's or an album's dot covers every song in it",
                  [], W, 0)
     k = 0.68
-    labelled(p, 24, 62, "Folders at the root", "a folder's dot, its tooltip counting the songs beneath", w=W * k)
+    labeled(p, 24, 62, "Folders at the root", "a folder's dot, its tooltip counting the songs beneath", w=W * k)
     zoomed(p, 24, 86, (0, 0, W, H), folder_dot_view, k)
     k2 = 0.61
     rx = 24 + W * k + 20
-    labelled(p, rx, 62, "Songs in List", "the mark column", w=W - rx - 24)
+    labeled(p, rx, 62, "Songs in List", "the mark column", w=W - rx - 24)
     zoomed(p, rx, 86, (SIDE_W, 0, 560, 520), songs_marks_view, k2)
     ay = 86 + 520 * k2 + 18
-    labelled(p, rx, ay, "Albums", "an album's dot, as a folder's", w=W - rx - 24)
+    labeled(p, rx, ay, "Albums", "an album's dot, as a folder's", w=W - rx - 24)
     zoomed(p, rx, ay + 24, (SIDE_W, 0, 560, 310), albums_dots_view, k2)
     nx, ny = 24, 86 + H * k + 16   # what to notice, under the Folders
     text(p, nx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
@@ -5072,11 +5072,11 @@ def l34_problems_unreadable(p):
                  "app name, the exact error to select or Copy, Retry; once ignored the file stays listed, dimmed",
                  [], W, 0)
     k = 0.74
-    labelled(p, 24, 62, "Its Problems panel", "03 - Slack Water.mp3 selected in L29's folder", w=W * k)
+    labeled(p, 24, 62, "Its Problems panel", "03 - Slack Water.mp3 selected in L29's folder", w=W * k)
     zoomed(p, 24, 86, (0, 0, W, H), unreadable_view, k)
     rx = 24 + W * k + 20
     rw = W - rx - 24
-    labelled(p, rx, 62, "After Ignore", "the tile dimmed", w=rw)
+    labeled(p, rx, 62, "After Ignore", "the tile dimmed", w=rw)
     rect(p, rx, 86, rw, 300, 0, "bg")
     rect(p, rx, 86, rw, 300, 0, None, col("#ffffff", 0.12))
     tx, ty = rx + (rw - 150) / 2, 110
@@ -5173,8 +5173,8 @@ def s01_settings(p):
 
 
 def s05_settings_appearance(p):
-    """Settings › Appearance (R13.8) in Ember, the palette chosen: under Theme the colour palettes
-    (R6.2.3, #218), a card each with a small waveform in its colours, the chosen one outlined and
+    """Settings › Appearance (R13.8) in Ember, the palette chosen: under Theme the color palettes
+    (R6.2.3, #218), a card each with a small waveform in its colors, the chosen one outlined and
     ticked, the pointer on Sunset's; Rotate palette (R6.2.4), Never as it starts; then the rows as built, those past the dialog's foot scrolled to.
     The group's rows are preferences.py's; the group's pill says which file they are in (R13.9)."""
     from musikata import palettes
@@ -5514,7 +5514,7 @@ def dmg_window(p, x, y, s, bars):
 
 def x06_dmg_window(p):
     """The macOS .dmg opened (R1.4.1, A6.5.3), as scripts/dmg_window.py builds it: Finder's window
-    on its one grey, with nothing on it but the arrow and "Drag" above it in the Applications
+    on its one gray, with nothing on it but the arrow and "Drag" above it in the Applications
     folder's blue, darkened; beside it, smaller, the same window with Finder's path and status bars
     on, everything still in view; the mounted disk on the desktop."""
     import dmg_window as d
@@ -5529,7 +5529,7 @@ def x06_dmg_window(p):
     (w, h), a, b, small = d.WINDOW, 56, 720, 0.56
     mini_label(p, a, 160, 1, "The window", f"{w} × {h} with its title bar, as the .dmg asks", 620)
     dmg_window(p, a, 188, 1, False)
-    text(p, a, 188 + h + 16, f"One grey, {d.GREY}: Finder's black names 5.0:1 on it, white 4.2:1.",
+    text(p, a, 188 + h + 16, f"One gray, {d.GRAY}: Finder's black names 5.0:1 on it, white 4.2:1.",
          12, "muted", w=640)
     text(p, a, 188 + h + 36, f"Drag and the arrow {d.BLUE}, the Applications folder's blue "
          f"({d.FOLDER_BLUE}) darkened: 3.2:1.", 12, "muted", w=640)
@@ -5539,7 +5539,7 @@ def x06_dmg_window(p):
 
 
 # ------------------------------------------------------------------ sync (R20)
-# the sync icon's colour on the root's card, by its state (R20.7): bright while songs move, amber when
+# the sync icon's color on the root's card, by its state (R20.7): bright while songs move, amber when
 # stopped, faint while paused or while another computer syncs a shared folder
 SYNC_ICON = {"receiving": "accentHi", "sending": "accentHi", "synced": "muted", "look": "muted",
              "paused": "faint", "stopped": "warn", "shared": "faint", "newer": "warn", "alone": "faint"}
@@ -5577,7 +5577,7 @@ def settings_nav(p, x, y, h, chosen):
 
 
 def runs(p, x, y, parts, size=12, h=None, w=2000):
-    """Text in runs of their own colours, (words, colour) each, from (x, y); returns its width."""
+    """Text in runs of their own colors, (words, color) each, from (x, y); returns its width."""
     x0 = x
     for words, fg in parts:
         x += text(p, x, y, words, size, fg, h=h, w=max(10, w - (x - x0)))
@@ -5647,7 +5647,7 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
     def switch(on):
         return lambda v: toggle(p, cx + cw - 36, v + 12, on)
 
-    def swatch(sx, sy, comp):   # the computer's colour in Sync's listings: a click picks another
+    def swatch(sx, sy, comp):   # the computer's color in Sync's listings: a click picks another
         rect(p, sx, sy, 14, 14, 4, CCOL[comp], col("#ffffff", 0.25))
         at["swatch"][comp] = (sx + 7, sy + 7)
 
@@ -5783,7 +5783,7 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
 
 def copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch=None, buttons=("Unpair",), hint=""):
     """One copy's line in the list (R20.12): its dot, or the warning glyph for a line that needs a
-    look (R20.4), its colour swatch, its name and the rest, and its buttons at the right end; a
+    look (R20.4), its color swatch, its name and the rest, and its buttons at the right end; a
     `hint` under it, quiet, where its line is taller (where to see why it refused this computer)."""
     if hint:
         text(p, cx + 56, ly + 30, hint, 11.5, "muted", h=16, w=cw - 200)
@@ -5818,8 +5818,8 @@ COPIES_S06 = (
 )
 
 
-def colour_picker(p, x, y, chosen, hover=None):
-    """A swatch's picker (R20.12): the set's colours, two rows of four, the computer's own checked."""
+def color_picker(p, x, y, chosen, hover=None):
+    """A swatch's picker (R20.12): the set's colors, two rows of four, the computer's own checked."""
     d, g = 24, 8
     w, h = 4 * d + 3 * g + 24, 2 * d + g + 24
     shadow(p, x, y, w, h, 10, 14)
@@ -5836,7 +5836,7 @@ def colour_picker(p, x, y, chosen, hover=None):
 
 def s06_settings_sync(p):
     """Settings › Sync on Studio-PC (R13.12, R20.6), scrolled down past its first rows to the copies,
-    paused: each copy's line with its colour swatch and what it waits on (12 changes to send, a new key,
+    paused: each copy's line with its color swatch and what it waits on (12 changes to send, a new key,
     a clock off, too far behind, a newer version); the keys refused; Sending and receiving paused,
     with Resume; the speed limit at 5 MB/s; the firewall help. Desktop's swatch clicked, its picker
     open, the pointer on pink. Inset at the foot: the same page on Den-PC, which shares this folder
@@ -5844,7 +5844,7 @@ def s06_settings_sync(p):
     cx, cw, at = sync_page(p, copies=COPIES_S06, refusals=REFUSALS_LIST, h=764, scroll=258, paused=True,
                            speed=5, card="paused")
     sx, sy = at["swatch"]["Desktop"]
-    pw_, ph_ = colour_picker(p, sx - 12, sy + 14, CCOL["Desktop"], hover="#f472b6")
+    pw_, ph_ = color_picker(p, sx - 12, sy + 14, CCOL["Desktop"], hover="#f472b6")
     pointer(p, sx - 12 + 12 + 14, sy + 14 + 12 + 32 + 14)   # on pink
     # inset: the row a computer sharing this folder shows while Studio-PC syncs it (R20.20)
     iy = at["end"] + 20
@@ -6086,7 +6086,7 @@ ENDINGS = (   # what ends a pairing, as the panel says it (R20.10, R20.11), each
 
 def s10_sync_pairing_ended(p):
     """The pairing panel's endings (R20.10, R20.11) on Laptop, each with Close and nothing changed on
-    either computer: the words didn't match, Desktop cancelled or didn't answer, Desktop busy,
+    either computer: the words didn't match, Desktop canceled or didn't answer, Desktop busy,
     Desktop not reached, no room for Desktop's library, a library in another cluster. A folder holding
     another library isn't an ending: it asks to combine (S13)."""
     sync_page(p, found=LAPTOP_FOUND, **LAPTOP_PAGE)
@@ -6338,7 +6338,7 @@ def l39_sync_card(p):
 # Needs attention with Sync chosen: a grid of problems, one a row in words with the pills of the computers
 # involved, and the selected problem's panel docked at the window's right. Drawn as the conflict frames
 # draw it (docs/mockups/conflicts, conflicts.py), whose grid, pills, pin and panel these are.
-# each computer's own colour, set by its swatch on the Sync page (R20.12): distinct in the dark theme, none
+# each computer's own color, set by its swatch on the Sync page (R20.12): distinct in the dark theme, none
 # of them the red of errors or the green of progress
 CCOL = {"Desktop": "#60a5fa", "Laptop": "#f59e0b", "Media-PC": "#c084fc", "Studio-PC": "#2dd4bf",
         "Attic-PC": "#f472b6", "Garage-PC": "#a3e635"}
@@ -6362,7 +6362,7 @@ def wrap(s, size, w, weight=400):
 
 
 def cpill(p, x, y, comp):
-    """A computer's pill: its name in its own colour on a soft fill of it; returns its width."""
+    """A computer's pill: its name in its own color on a soft fill of it; returns its width."""
     w = tw(comp, 11, 600) + 16
     rect(p, x, y, w, 20, 10, col(CCOL[comp], 0.16), col(CCOL[comp], 0.5))
     text(p, x, y, comp, 11, CCOL[comp], 600, w=w, h=20, align="center")
@@ -7107,8 +7107,8 @@ def render(name, fn):
     buf.open(QIODevice.WriteOnly)
     img.save(buf, "PNG")
     rgb = Image.open(io.BytesIO(bytes(buf.data()))).convert("RGB")
-    # 256 colours: the design tokens exactly, so a thin line of one (the green progress line) keeps its
-    # colour, and the rest of the palette chosen from the picture
+    # 256 colors: the design tokens exactly, so a thin line of one (the green progress line) keeps its
+    # color, and the rest of the palette chosen from the picture
     tokens = {QColor(v).getRgb()[:3] for v in [*C.values(), *CCOL.values(), "#c9cdd8", "#ffffff", "#0b0d11"]}
     if name.startswith("S05"):   # the palettes' cards: each one's gradient in eight steps
         from musikata import palettes

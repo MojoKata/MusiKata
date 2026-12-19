@@ -18,7 +18,7 @@ reached with Add by address.
 
 **The default route** comes from the system: Linux's `/proc/net/route` and `/proc/net/ipv6_route`
 (the routes to 0.0.0.0/0 and ::/0, by interface name); macOS's `route -n get default` (and
-`-inet6`), its `interface:` line; Windows' `GetBestInterface` towards a public address (no packet
+`-inet6`), its `interface:` line; Windows' `GetBestInterface` toward a public address (no packet
 is sent), an interface index matched to the adapter's.
 
 **A Public network** (owner's decision, Dec 11): where the system says the network is Public, this

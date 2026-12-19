@@ -105,7 +105,7 @@ class Run:
 def job(api: dict, now: float) -> Job | None:
     """A job of the API's list, or None for one skipped (it never asked for a runner). One still
     waiting or running counts to now. A job that never got a runner (no runner named, no step run)
-    waited all its time, whatever GitHub says of its start: one cancelled after 15 minutes of
+    waited all its time, whatever GitHub says of its start: one canceled after 15 minutes of
     asking for a macOS runner shows a start at once and an end, and ran nothing."""
     if api.get("conclusion") == "skipped":
         return None
@@ -125,7 +125,7 @@ def job(api: dict, now: float) -> Job | None:
 
 def end(api_jobs: list[dict], now: float) -> float:
     """The run's end: the gate's, when it finished; while it runs (the gate's own step) or
-    never ran (the run cancelled), now or the last job's end."""
+    never ran (the run canceled), now or the last job's end."""
     gate = [
         j for j in api_jobs if j["name"] == GATE and j.get("conclusion") not in (None, "skipped")
     ]
@@ -267,7 +267,7 @@ def fetch(
 
 def log_of(gh: Gh, repo: str, api_job: dict) -> str | None:
     """A finished job's log; None when it can't be read (a log is GitHub's, and may lag its job's
-    end). The log keeps the colours of the tools' output, which `gh api` passes only when asked
+    end). The log keeps the colors of the tools' output, which `gh api` passes only when asked
     to; a `gh` too old to know that flag is asked without it."""
     path = f"repos/{repo}/actions/jobs/{api_job['id']}/logs"
     for args in (["api", "--allow-escape-sequences", path], ["api", path]):

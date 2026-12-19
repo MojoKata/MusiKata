@@ -59,7 +59,7 @@ CHECKS = [
     ("install", "{install}", None),
     (
         "dmg-window",
-        "The `.dmg` opens to its window as `docs/mockups/X06-dmg-window.png` shows it: one grey, "
+        "The `.dmg` opens to its window as `docs/mockups/X06-dmg-window.png` shows it: one gray, "
         "Drag above the arrow in a dark blue that stands out on it, nothing cut off and no scroll "
         "bar with Finder's path and status bars on (View › Show Path Bar, Show Status Bar) or off, "
         "the icons' names readable in light and in dark mode, the mounted disk with MusiKata's "

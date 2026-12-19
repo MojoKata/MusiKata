@@ -194,7 +194,7 @@ def _read(path: str) -> str | None:
 
 def default_route(platform: str = sys.platform, run: Run = run) -> set[str | int]:
     """The interfaces that carry the default route: Linux's /proc tables (by name), macOS's
-    `route -n get default` (by name), Windows' GetBestInterface towards a public address (by
+    `route -n get default` (by name), Windows' GetBestInterface toward a public address (by
     index; no packet is sent). Nothing when the system can't say."""
     if platform.startswith("linux"):
         return set(lan.linux_routes(_read("/proc/net/route"), _read("/proc/net/ipv6_route")))
@@ -211,10 +211,10 @@ def _windows_route() -> set[str | int]:  # pragma: no cover - Windows' own, meas
     import ctypes
 
     index = ctypes.c_ulong(0)
-    towards = int.from_bytes(socket.inet_aton("1.1.1.1"), "little")  # an IPAddr: network order
+    toward = int.from_bytes(socket.inet_aton("1.1.1.1"), "little")  # an IPAddr: network order
     try:
         windll = ctypes.windll  # type: ignore[attr-defined]
-        if windll.iphlpapi.GetBestInterface(ctypes.c_ulong(towards), ctypes.byref(index)) != 0:
+        if windll.iphlpapi.GetBestInterface(ctypes.c_ulong(toward), ctypes.byref(index)) != 0:
             return set()
     except AttributeError, OSError:
         return set()
@@ -771,7 +771,7 @@ class Net:
         self._held: list[str] = []  # instances heard while finding, before peers is on
         self._ending = False  # closing for good: whatever is accepted now is let go
         self._servers: list[asyncio.Server] = []  # closed, their clients to abort at the end
-        self._closing: set[asyncio.Task[None]] = set()  # servers being shut (never cancelled)
+        self._closing: set[asyncio.Task[None]] = set()  # servers being shut (never canceled)
         self._door = _Door()
         self._mdns = asyncio.Lock()  # announcements made and taken back in the order asked
 
@@ -843,7 +843,7 @@ class Net:
                 lambda: self._incoming(door),
                 self.host or None,
                 port,
-                start_serving=False,  # kept before anything can be cancelled, then served
+                start_serving=False,  # kept before anything can be canceled, then served
             )
         except OSError as e:
             self.act(self.peers.bind_failed(in_use(e), "" if in_use(e) else (e.strerror or str(e))))
@@ -1372,7 +1372,7 @@ class Net:
             self.act(self.peers.tick())
 
     async def run_timer(self) -> None:
-        """Ticks at the earliest deadline, looked at again after any change, until cancelled; what
+        """Ticks at the earliest deadline, looked at again after any change, until canceled; what
         a tick raises is logged and kept, and the ticks go on."""
         while True:
             self._wake.clear()  # before the deadline is worked out: a change after it wakes

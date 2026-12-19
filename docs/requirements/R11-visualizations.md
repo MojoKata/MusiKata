@@ -8,8 +8,8 @@ cleared, Now Playing shows the queue, and only a faint spectrum on the cover (R1
 player (R15) carries small ones of its own.
 
 R11.1. **The waveform** is the loudness of the whole song from start to end, drawn as thin rounded
-bars mirrored about a centre line. The part already played is drawn in the gradient, the rest in
-grey.
+bars mirrored about a center line. The part already played is drawn in the gradient, the rest in
+gray.
 
 R11.1.1. A song's waveform is worked out from its audio the first time it is played, or ahead of
 time for the next song in the queue, and kept in the cache (R1.5). Until it is ready a flat line
@@ -21,10 +21,10 @@ shows the time under the pointer; clicking or dragging seeks (R7.4).
 R11.3. **The 3D analyzer** (`N02-now-playing-3d-analyzer`) shows the spectrum of the last few
 seconds as a landscape: each slice is the spectrum at one moment, from low frequencies on the left
 to high on the right, its height the level of each band. The newest slice is at the front, and
-older ones recede towards the horizon, shrinking and turning from cyan to violet. Nearer slices
+older ones recede toward the horizon, shrinking and turning from cyan to violet. Nearer slices
 hide the ones behind them.
 
-R11.3.1. The bands are spaced by octave from 32 Hz to 16 kHz, labelled along the front. The
+R11.3.1. The bands are spaced by octave from 32 Hz to 16 kHz, labeled along the front. The
 number of bands (48, 96 or 128) and the speed (how many seconds the landscape holds) are set from
 the gear in its corner, and kept. The radial analyzers (R11.5) draw the same number of bands.
 
@@ -95,21 +95,21 @@ analyzer**, **Cymatic**, **Radial breath**, **Radial ripple**, **Radial scope**,
 `N18-now-playing-cymatic`); the choice is kept. A radial one's icon is its ring (R11.5.2) with
 short rays round it; Cymatic's is a plate's rim with a four-lobed figure inside. A click on the
 checked one clears the picker, and so does its **×**, left of its chevron, whose tooltip is
-"Clear". Cleared, it shows "Visualization" in the muted colour, with no icon and no ×, and Now
+"Clear". Cleared, it shows "Visualization" in the muted color, with no icon and no ×, and Now
 Playing shows the song and the queue (R11.4.3); that is kept too.
 
 R11.5. **The radial analyzers** (#170, `N13-now-playing-radial-wave` to
 `N16-now-playing-radial-ripple`) show the spectrum of what is playing now round a ring in the middle of the view: each band
 of R11.3.1 a ray out from just beyond the ring, low to high clockwise from the top, as the mini
-player's Disc's rays (R15.3), as long as its band's level, in its band's colour along the gradient
-at 75 %; a smooth curve through the rays' tips, each stretch of it in the colour of the rays it
+player's Disc's rays (R15.3), as long as its band's level, in its band's color along the gradient
+at 75 %; a smooth curve through the rays' tips, each stretch of it in the color of the rays it
 joins; a faint glow filling the room between the ring and the curve; and in the ring's middle,
-empty, a soft glow in the gradient's colours, the brighter the louder the music. There is no cover
+empty, a soft glow in the gradient's colors, the brighter the louder the music. There is no cover
 and no progress ring: the card (R11.4.2) names the song.
 
 R11.5.1. The ring at rest is a fifth of the window's shorter side across (160 px at 1280 × 800),
-centred in the view, and a full band's ray reaches near the view's edge. As the bar slides away at
-rest (R11.4.2) the ring keeps its size and its centre glides down with the view's middle
+centered in the view, and a full band's ray reaches near the view's edge. As the bar slides away at
+rest (R11.4.2) the ring keeps its size and its center glides down with the view's middle
 (`N17-now-playing-radial-at-rest`).
 
 R11.5.2. Each moves its ring in its own way:
@@ -120,7 +120,7 @@ R11.5.2. Each moves its ring in its own way:
   music, over a fainter second wave of fewer ripples; both turn slowly.
 - **Radial scope:** the ring is the sound's own wave, its last few hundredths of a second, wrapped
   round it and mirrored left to right.
-- **Radial ripple:** a ring starts at the centre when the low bands rise well above their average
+- **Radial ripple:** a ring starts at the center when the low bands rise well above their average
   over the last second, at most one every quarter second, and grows out to the rays, fading, over
   about a second; music with no clear beat starts few or none, and only the middle's glow moves.
 
@@ -132,7 +132,7 @@ R11.6. **Cymatic** (#172, `N18-now-playing-cymatic`) shows sand on a round plate
 music, gathering on the lines of the plate's figure that stay still, as on a Chladni plate. The
 plate has no rim: the figure, its radius three eighths of the window's shorter side (300 px at
 1280 × 800), is in the middle of the view, and its rings carry on out to the view's edges, the
-outer ones as strong as the inner. Each grain is coloured by its angle round the centre, cyan at
+outer ones as strong as the inner. Each grain is colored by its angle round the center, cyan at
 the top to pink at the foot, alike on both sides, as the radial analyzers' rings are (R11.5.2).
 The card and the gear sit over it as R11.4.2 says, and at rest the sand fills the window
 (`N19-now-playing-cymatic-at-rest`).
@@ -144,7 +144,7 @@ has a clear pitch (drums, noise, silence) the last figure holds. With Cycle patt
 figures take turns instead (R11.6.5).
 
 R11.6.2. **The sand** follows the loudness: quiet music gathers it in tight, fine lines, and loud
-music shakes it looser, towards a cloud round them; each beat in the low bands (as radial ripple's,
+music shakes it looser, toward a cloud round them; each beat in the low bands (as radial ripple's,
 R11.5.2) gives it a brief kick. Even settled, some grains stay loose, hopping clear of the lines.
 When the figure changes no grain jumps: the sand slides from the old lines to the new.
 

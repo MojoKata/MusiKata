@@ -114,7 +114,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # an album's page and an artist's show a search typed into the header over them, as their mockups do
 # (L02, L11, R2.7); L02's album, Hymns for Machines, is on two discs, its songs under a heading for
 # each (R2.6.3), as L38 lists its folder's in Folders' List (R2.9.4); an album's page and Folders'
-# Cards are tinted by their covers' colours (R6.2.2),
+# Cards are tinted by their covers' colors (R6.2.2),
 # which are waited for as the covers are. N01, N02 and N03 are Now Playing (R11.4) over Glass
 # Harbor's page, cued at Signal Fires with two songs added, with Waveform (R11.4.1), 3D analyzer
 # (R11.4.2) and the picker cleared (R11.4.3): paused, as every screen is, so the cover's spectrum
@@ -127,7 +127,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # are the radial analyzers (R11.5) the same way: Radial wave with the picker open on it, then
 # Radial breath, scope and ripple, each a still moment of its ring round generated levels, as the
 # sketch of #170 draws them (Radial.go: "radial"); N17 is N13 at rest, the ring its size and its
-# centre lower with the view's middle (R11.5.1). N18 is Cymatic (R11.6) with the picker open on
+# center lower with the view's middle (R11.5.1). N18 is Cymatic (R11.6) with the picker open on
 # it, the sand settled on A's figure as the mockup draws it (Cymatic.go: "cymatic", a figure),
 # taken after N02 (a screen at rest after one with the menu open would find it held by the menu),
 # and N19, after N17, is it at rest, the sand on G's filling the window; N20, with no mockup, is
@@ -162,7 +162,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
 # demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound (R16.6)
 # over Needs attention's Unnamed, on the demo library's files whose tags and path say nothing, their
-# fingerprints and AcoustID's answers played back (`fingerprints`, `Services`): two recognised, Sure
+# fingerprints and AcoustID's answers played back (`fingerprints`, `Services`): two recognized, Sure
 # and Likely, one Doubtful and unchecked, one Not recognized, the footer saying what was sent. L15
 # has no mockup: Needs attention's Find covers… (R16.4.1) over its Suggestions, on the first
 # three of its albums, a doubtful one unchecked. L16 has no mockup: Glass Harbor's Find lyrics
@@ -199,8 +199,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
 # M01 and M02 draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
 # S06 is Settings › Sync (R13.12, R20.6) on Studio-PC, paired, as its mockup draws it: Find
-# computers' rows with their pills, the copies with their colours and Unpair (Attic-PC too far
-# behind, Garage-PC a newer version, Desktop's colour set), Refused's lines, Sending and receiving
+# computers' rows with their pills, the copies with their colors and Unpair (Attic-PC too far
+# behind, Garage-PC a newer version, Desktop's color set), Refused's lines, Sending and receiving
 # paused with Resume and the speed limit at 5 MB/s (Sync.go: the tour's States, `sync_shown` and
 # `sync_going`, stand in for the engine's; nothing runs). S06-settings-sync-shared is its inset:
 # the same page on Den-PC, which shares the music folder with Studio-PC, Studio-PC holding its
@@ -772,7 +772,7 @@ def popups(skip: list[QWindow]) -> list[QQuickWindow]:
 
 
 def _waiting_on(item: QQuickItem, tints: bool) -> None:
-    """Says on stderr what a step waits on: whether the cover colours are busy, and which items
+    """Says on stderr what a step waits on: whether the cover colors are busy, and which items
     are loading, so a screen that runs out of patience says why."""
     found = []
 
@@ -1147,7 +1147,7 @@ def _quoted(query: str, field: str) -> str:
 
 def cover_art(motif: str, seed: int, side: int) -> bytes:
     """A made-up cover as T04 draws them, a JPEG `side` pixels square: a sun over a sea's
-    stripes, rings, a target or a moon, in the colours of `seed`."""
+    stripes, rings, a target or a moon, in the colors of `seed`."""
     deep, mid, light = (QColor(c) for c in PALETTES[seed % len(PALETTES)])
     image = QImage(side, side, QImage.Format.Format_RGB32)
     painter = QPainter(image)
@@ -1175,7 +1175,7 @@ def cover_art(motif: str, seed: int, side: int) -> bytes:
 
 
 # what the tour's AcoustID hears in the demo library's files whose tags say nothing (T08): the album
-# and the place of the song each is, and how sure it is; the rest it doesn't recognise
+# and the place of the song each is, and how sure it is; the rest it doesn't recognize
 HEARD = {
     "track01.mp3": ("Tide Tables", 0, 0.97),
     "track02.mp3": ("Glass Harbor", 1, 0.78),
@@ -1205,7 +1205,7 @@ class Services:
     tour never touches the network. MusicBrainz's search finds four editions of the album it is
     asked for (EDITIONS: T04's), their tracks the album's own songs in the index, read by `read`
     (a deluxe edition with two more; DOUBTFUL's albums with three named otherwise); the Cover Art
-    Archive lists a front cover for each, painted as asked for (`cover_art`); AcoustID recognises
+    Archive lists a front cover for each, painted as asked for (`cover_art`); AcoustID recognizes
     the files HEARD names, each as its album's song on its first edition (T08), and nothing
     else; GitHub's latest release of MusiKata is the next minor version (`release_of`, X04)."""
 
@@ -1520,7 +1520,7 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
         True, port, f"This computer: {here}:{peers.PORT}", False, copies, (), refusals, None, True
     )
     folder = None
-    if screen == "S06":  # paused (S06), Attic-PC compared back in, Desktop's colour set to blue
+    if screen == "S06":  # paused (S06), Attic-PC compared back in, Desktop's color set to blue
         ids = {n: _SYNC_IDS[n] for n in order}
         folder = replica.Shown(
             (replica.Line(ids["Attic-PC"], True, True, far=True),
@@ -1531,7 +1531,7 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
         snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
         finding=bool(found), found=found, pairing=panel, request=request, cluster=standing,
         notice=notice, folder=folder, doing=replica.PAUSED if folder is not None else "",
-        colours=((_SYNC_IDS["Desktop"], "blue"),) if folder is not None else (),
+        colors=((_SYNC_IDS["Desktop"], "blue"),) if folder is not None else (),
     )  # fmt: skip
     return state, me, "this" if screen == "S12" else ""
 

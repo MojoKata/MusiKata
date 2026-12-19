@@ -1,13 +1,13 @@
-"""The cover's colour (R6.2.2): the large views (an album's page, Now Playing) tint their background
-with their cover's dominant colour, and so do Folders' Cards (R2.9.4). R13.8's **Tint views with the
-cover's colour** (on by default) turns it off: every tint is then "" (`on`, `set_on`). Picked with
+"""The cover's color (R6.2.2): the large views (an album's page, Now Playing) tint their background
+with their cover's dominant color, and so do Folders' Cards (R2.9.4). R13.8's **Tint views with the
+cover's color** (on by default) turns it off: every tint is then "" (`on`, `set_on`). Picked with
 it, and kept whatever the setting, is the cover's shade (R2.6.1): black or white, whichever reads
 better over its bottom strip, for the spectrum's bars over the cover of what's playing (`shade`,
 `shade_of`).
 
-The colour is picked from the cover's thumbnail (covers.py) on a thread of its own ("tints"), never
+The color is picked from the cover's thumbnail (covers.py) on a thread of its own ("tints"), never
 the GUI thread: the thumbnail read from the cache or made (`Covers.image`, as QML's image threads
-make it), its pixels converted and read as an array, and the dominant colour worked out by plain
+make it), its pixels converted and read as an array, and the dominant color worked out by plain
 NumPy (`dominant`, `tint_of`). It is kept with the thumbnail in the cover cache, as
 `<thumbnail>-colour` (covers.CACHED, so the cache's trim takes it with its thumbnail), and so is
 worked out once a cover; its shade is kept the same way, as `<thumbnail>-shade`. What QML asks for
@@ -41,12 +41,13 @@ from .models import COVERS
 
 log = logging.getLogger(__name__)
 
-SIDE = 256  # the thumbnail the colour is picked from (covers.SIZES' smaller)
+SIDE = 256  # the thumbnail the color is picked from (covers.SIZES' smaller)
 STEP = 4  # every STEP-th pixel each way: 4,096 of a 256-pixel thumbnail
-HUES = 12  # the colour wheel's slices the pixels are counted in
-SUFFIX = "-colour"  # a colour's file in the cache: the thumbnail's name and this
+HUES = 12  # the color wheel's slices the pixels are counted in
+# a color's file in the cache: the thumbnail's name and this, British as in the caches there are
+SUFFIX = "-colour"
 SHADE_SUFFIX = "-shade"  # a shade's
-NONE = "none"  # kept for a cover with no colour to speak of (greys): no tint
+NONE = "none"  # kept for a cover with no color to speak of (grays): no tint
 TINT_LUMINANCE = 0.035  # the lightest a tint may be: muted text (#99a0b2) at 4.5:1 over it
 STRIP = 0.3  # the cover's bottom share its spectrum's bars stand over (R2.6.1)
 # the luminance over which black contrasts more than white (WCAG's ratio: (1 + 0.05) / (L + 0.05)
@@ -71,10 +72,10 @@ def pixels_of(image: QImage, step: int = STEP, foot: float = 1.0) -> NDArray[np.
 
 
 def dominant(pixels: NDArray[np.uint8]) -> Rgb | None:
-    """The cover's dominant colour from its pixels (rows of R, G, B): the hue slice holding the
-    most colour, each pixel counted by how vivid it is (its saturation, and how far from black),
-    and that slice's pixels averaged, weighted the same way. None when the cover has no colour
-    to speak of: greys, black and white."""
+    """The cover's dominant color from its pixels (rows of R, G, B): the hue slice holding the
+    most color, each pixel counted by how vivid it is (its saturation, and how far from black),
+    and that slice's pixels averaged, weighted the same way. None when the cover has no color
+    to speak of: grays, black and white."""
     if not len(pixels):
         return None
     rgb = pixels.astype(np.float32) / 255
@@ -82,7 +83,7 @@ def dominant(pixels: NDArray[np.uint8]) -> Rgb | None:
     chroma = high - low
     saturation = np.where(high > 0, chroma / np.maximum(high, 1e-6), 0.0)
     weight = saturation * high
-    weight[chroma < 0.08] = 0.0  # greys count for nothing
+    weight[chroma < 0.08] = 0.0  # grays count for nothing
     if weight.sum() < 0.02 * len(pixels):
         return None
     hue = _hues(rgb, high, chroma)
@@ -106,7 +107,7 @@ def _hues(rgb: NDArray[Any], high: NDArray[Any], chroma: NDArray[Any]) -> NDArra
 
 
 def luminance(rgb: tuple[float, float, float]) -> float:
-    """A colour's relative luminance (WCAG's, as R18.4 measures contrast), its channels 0 to 1."""
+    """A color's relative luminance (WCAG's, as R18.4 measures contrast), its channels 0 to 1."""
 
     def linear(c: float) -> float:
         return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -127,13 +128,13 @@ def shade_of(pixels: NDArray[np.uint8]) -> str:
     return "black" if mean > SHADE_SPLIT else "white"
 
 
-def tint_of(colour: Rgb | None) -> str:
-    """The tint a view draws behind its text from the cover's colour: its hue, saturated, and dark
+def tint_of(color: Rgb | None) -> str:
+    """The tint a view draws behind its text from the cover's color: its hue, saturated, and dark
     enough (its luminance at most TINT_LUMINANCE) that the design tokens' muted text keeps 4.5:1
     over it (R18.4), whatever the hue; "" for none."""
-    if colour is None:
+    if color is None:
         return ""
-    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in colour))
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in color))
     s, v = max(0.55, min(s, 0.85)), min(v, 0.42)
     rgb = colorsys.hsv_to_rgb(h, s, v)
     while luminance(rgb) > TINT_LUMINANCE:
@@ -143,7 +144,7 @@ def tint_of(colour: Rgb | None) -> str:
 
 
 def name_of(url: str) -> str | None:
-    """The name a cover's colour is kept under, from the address QML shows it from: its
+    """The name a cover's color is kept under, from the address QML shows it from: its
     thumbnail's, or a mosaic's (covers.mosaic_name); None for no cover."""
     if not url.startswith(COVERS) or url == COVERS:
         return None
@@ -157,11 +158,11 @@ Picture = Callable[[str, int], QImage]  # (the provider's name, side): Covers.im
 
 
 class Tints(QObject):
-    """Covers' colours and shades as QML asks for them (`of`, `shade`, by a cover's address),
+    """Covers' colors and shades as QML asks for them (`of`, `shade`, by a cover's address),
     picked on a thread of its own from `image` (Covers.image: the cover's thumbnail, cached or
     made) and kept in `cache`, the cover cache."""
 
-    changed = Signal()  # a colour or shade came: `revision` moved
+    changed = Signal()  # a color or shade came: `revision` moved
     _found = Signal(str, str, str)  # (the cover's address, its tint or "", its shade or "")
 
     def __init__(self, image: Picture, cache: str, parent: QObject | None = None) -> None:
@@ -223,15 +224,15 @@ class Tints(QObject):
 
     @property
     def busy(self) -> bool:
-        """A colour asked for is still being picked (the tour waits for it)."""
+        """A color asked for is still being picked (the tour waits for it)."""
         return not self._idle.is_set()
 
     def wait(self) -> None:
-        """Until the thread has picked every colour asked for (a test's, the tour's)."""
+        """Until the thread has picked every color asked for (a test's, the tour's)."""
         self._idle.wait()
 
     def close(self) -> None:
-        """Ends the thread after the colour it is picking: for closing."""
+        """Ends the thread after the color it is picking: for closing."""
         self._closed = True
         if self._thread is not None:
             self._jobs.put(None)
@@ -248,7 +249,7 @@ class Tints(QObject):
             try:
                 tint, shade = self._pick(url)
             except Exception:  # noqa: BLE001  (logged: the view stays untinted)
-                log.exception("couldn't pick the colour of %s", url)
+                log.exception("couldn't pick the color of %s", url)
                 tint, shade = "", ""
             self._found.emit(url, tint, shade)
             with self._lock:
@@ -296,18 +297,18 @@ class Tints(QObject):
 
 
 def _read(path: str) -> str | None:
-    """A kept colour (#rrggbb, or NONE); None when none is kept or it isn't one."""
+    """A kept color (#rrggbb, or NONE); None when none is kept or it isn't one."""
     try:
         with open(path, encoding="ascii") as f:
             text = f.read().strip()
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError) as e:
-        log.warning("the cover colour %s couldn't be read: %s; picked again", path, e)
+        log.warning("the cover color %s couldn't be read: %s; picked again", path, e)
         return None
     if text == NONE or (len(text) == 7 and text[0] == "#" and _hex(text[1:])):
         return text
-    log.warning("the cover colour %s isn't a colour (%r): picked again", path, text[:20])
+    log.warning("the cover color %s isn't a color (%r): picked again", path, text[:20])
     return None
 
 
@@ -336,7 +337,7 @@ def _hex(text: str) -> bool:
 
 
 def _keep(path: str, text: str) -> None:
-    """Writes a colour or shade beside its thumbnail, whole or not at all; a failure costs only
+    """Writes a color or shade beside its thumbnail, whole or not at all; a failure costs only
     time."""
     folder = os.path.dirname(path)
     tmp = ""
@@ -347,6 +348,6 @@ def _keep(path: str, text: str) -> None:
             f.write(text + "\n")
         os.replace(tmp, path)
     except OSError as e:
-        log.warning("the cover's colour or shade %s couldn't be kept: %s", path, e)
+        log.warning("the cover's color or shade %s couldn't be kept: %s", path, e)
         if tmp and os.path.exists(tmp):
             os.remove(tmp)

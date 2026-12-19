@@ -57,12 +57,12 @@ window's bounds with its title bar in them (30 points on the owner's Mac), so th
 writes are 600 × 450, and the picture is drawn that high so it reaches the foot under any title bar.
 Finder shows its path bar and status bar (56 points together) when the user's own View settings have
 them, whatever the `.dmg` asks, so the rows sit high enough that every icon and its name fits above
-them too: the main icons' centres 96 points under the title bar, the bottom row's 226, its names,
+them too: the main icons' centers 96 points under the title bar, the bottom row's 226, its names,
 drawn about 10 points under the icons, ending 34 points above the bars. Finder draws the names black
-over a background picture, even in Dark mode, so the picture is one grey, `#777c85`, on which black
+over a background picture, even in Dark mode, so the picture is one gray, `#777c85`, on which black
 reaches 5.0:1 and white 4.2:1, with no title line, bands, rule or gradient. On it are only the arrow
 between the main icons and "Drag" above it, in `#0b314c`: the hue and saturation of the Applications
-folder's blue as Finder draws it (`#89c5ee`), darkened to 3.2:1 on the grey, which WCAG asks of
+folder's blue as Finder draws it (`#89c5ee`), darkened to 3.2:1 on the gray, which WCAG asks of
 large bold text and of graphics. An empty `.metadata_never_index` at the image's top keeps Spotlight
 from indexing the disk: its `mds` held it on a Mac, and Finder wouldn't eject it after its window
 was closed. `dmgbuild` (pinned in `versions.env`) writes the layout into Finder's `.DS_Store`, the

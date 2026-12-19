@@ -163,7 +163,7 @@ def test_the_message_says_what_was_renamed_what_wasnt_and_why():
         "Renamed 1 of 2 files: b.mp3 a file is at b.m4a already; the library will follow at the"
         " next scan"
     )
-    assert done_text(Outcome(saved=[1], cancelled=True, left=[job]), [], Followed()) == (
+    assert done_text(Outcome(saved=[1], canceled=True, left=[job]), [], Followed()) == (
         "Renamed 1 of 2 files"
     )
 

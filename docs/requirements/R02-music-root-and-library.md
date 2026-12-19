@@ -324,7 +324,7 @@ R2.9.4. **View modes,** chosen in the header's view switch, the same for every f
 |---|---|---|
 | **Large images** | Covers 220 px wide, name and count under each | `L05-folders-large` |
 | **Small images** (default) | Covers the size of Albums' (R2.6), 150 px, name and count under each | `L04-folders` |
-| **Cards** | Wide cards like the Genres view's (R9.1), 300 px: tinted by the cover's colour, the cover at the left, the name, "2 folders · 21 songs", and the folder's state | `L06-folders-cards` |
+| **Cards** | Wide cards like the Genres view's (R9.1), 300 px: tinted by the cover's color, the cover at the left, the name, "2 folders · 21 songs", and the folder's state | `L06-folders-cards` |
 | **List** | One table with Songs' columns (R2.6); a folder's row is two rows tall, its cover the row's full height, the name on the first line and "2 folders · 43 songs" on the second; its other columns show the value its songs share (artist, album, year) or stay empty, and its time is their total | `L07-folders-list` |
 
 The mode governs the folder's own songs as it does its folders (#148, `L26-songs-folder-e-songs`,

@@ -41,7 +41,7 @@ vouches replaces it. Two keys in under one computer id (two copies pairing it ag
 replacing its old key) keep the one whose introduction is the latest (time, then fingerprint), so
 an id is one member. A member's id and name are its latest vouching introduction's (or the
 founding's), its name then the newest `name` record it signed (time, then fingerprint). Its
-**order** (the default colour's place in the palette, A8.19) is its id's place among the founding's
+**order** (the default color's place in the palette, A8.19) is its id's place among the founding's
 id and then every introduction's, by time and fingerprint, removed ones counted."""
 
 from __future__ import annotations
@@ -1096,7 +1096,7 @@ def take(items: Iterable[object], cluster: str | None = None) -> Added | None:
 class Member:
     """A computer in the cluster: its id, display name, public key and its fingerprint, the
     fingerprint of the key that introduced it (None for the founder's), and its order (its default
-    colour's place, A8.19)."""
+    color's place, A8.19)."""
 
     computer: str
     name: str
