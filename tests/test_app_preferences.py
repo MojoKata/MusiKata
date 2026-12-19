@@ -17,6 +17,7 @@ import socket
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import tree
@@ -143,7 +144,7 @@ def test_cymatic_sand_is_a_row_under_analyzer_speed_offering_the_three_its_gear_
     prefs.set("appearance.cymatic_sand", "coarse")
     assert seen == [("appearance", {"cymatic_sand": "coarse"})]
     choice = tree.qml("SettingsDialog.qml")
-    assert 'ToolTip.text: row.modelData.tip || ""' in choice[choice.index('"choice_" + row') :]
+    assert 'modelData.tip || segments.of.tip || ""' in choice
 
 
 def test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand(qapp):
@@ -189,11 +190,41 @@ def test_the_colour_palette_is_a_row_of_cards_under_theme_ember_to_start():
     assert keys[:2] == ["appearance.theme", "appearance.palette"]
     r = row("appearance", "appearance.palette")
     assert (r["name"], r["kind"], r["file"], r["value"], r["later"], r["wide"]) == (
-        "Colour palette", "palette", SHARED, "ember", "", True)  # fmt: skip
+        "Color palette", "palette", SHARED, "ember", "", True)  # fmt: skip
     assert r["options"] == palettes.cards()
     assert preferences.change("appearance.palette", "volt", state()) == Change(
         SHARED, "appearance", {"palette": "volt"})  # fmt: skip
     assert preferences.change("appearance.palette", "dusk", state()).startswith("One of Ember, Ne")
+
+
+def test_rotate_palette_is_a_row_under_the_cards_with_how_often_and_how_the_next_is_picked():
+    """R6.2.4, R13.8: Never, Hourly or Daily, Never to start; beside it Random or Cycle, Random to
+    start, dimmed and not to be changed while it is Never."""
+    keys = [r["key"] for r in preferences.rows_of("appearance", state())]
+    assert keys[1:3] == ["appearance.palette", "appearance.palette_rotate"]
+    r = row("appearance", "appearance.palette_rotate")
+    assert (r["name"], r["kind"], r["file"], r["value"]) == (
+        "Rotate palette", "choice", SHARED, "never")  # fmt: skip
+    assert [(o["value"], o["label"]) for o in r["options"]] == [
+        ("never", "Never"), ("hourly", "Hourly"), ("daily", "Daily")]  # fmt: skip
+    assert [o["value"] for o in r["options"]] == list(settings.PALETTE_ROTATES)
+    then = r["second"]
+    assert (then["key"], then["value"], then["enabled"]) == (
+        "appearance.palette_next", "random", False)  # fmt: skip
+    assert [(o["value"], o["label"]) for o in then["options"]] == [
+        ("random", "Random"), ("cycle", "Cycle")]  # fmt: skip
+    assert [o["value"] for o in then["options"]] == list(settings.PALETTE_NEXTS)
+    assert all(o["tip"] for o in [*r["options"][1:], *then["options"]])
+    assert preferences.change("appearance.palette_next", "cycle", state()) == (
+        "This can't be changed now")  # fmt: skip
+    found = preferences.change("appearance.palette_rotate", "hourly", state())
+    assert found == Change(SHARED, "appearance", {"palette_rotate": "hourly"})
+    turning = preferences.applied(state(), found)
+    assert row("appearance", "appearance.palette_rotate", turning)["second"]["enabled"]
+    assert preferences.change("appearance.palette_next", "cycle", turning) == Change(
+        SHARED, "appearance", {"palette_next": "cycle"})  # fmt: skip
+    assert preferences.change("appearance.palette_rotate", "weekly", state()) == (
+        "One of Never, Hourly, Daily")  # fmt: skip
 
 
 def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why():
@@ -527,6 +558,69 @@ def test_a_palette_chosen_is_given_to_the_theme_and_a_theme_chosen_leaves_it(bri
         b.setTheme("light")
         b.set("appearance.palette", "dusk")
     assert b.property("palette") == palettes.of("ocean") and len(seen.shared) == 2
+
+
+class Wall:
+    """A clock on the wall, moved by hand."""
+
+    def __init__(self):
+        self.now = datetime(2026, 12, 19, 12, 10, tzinfo=UTC)
+
+    def __call__(self):
+        return self.now
+
+
+def test_the_palette_takes_its_turn_by_the_clock_and_nothing_is_written_for_it(qapp, qtbot):
+    """R6.2.4: each turn reaches the theme and the picker's card, and is kept nowhere; a palette
+    chosen, or Cycle, goes on from what shows; Never keeps it and stops looking at the clock."""
+    seen, wall = Seen(), Wall()
+    b = Preferences(state(), seen.hooks(), clock=wall, zone=UTC)
+
+    def card():
+        rows = b.property("rows")
+        return next(r["value"] for r in rows if r["key"] == "appearance.palette")
+
+    def later(minutes):
+        wall.now += timedelta(minutes=minutes)
+        b.turnPalette()
+        return next(n for n in settings.PALETTES if palettes.of(n) == b.property("palette"))
+
+    b.choose("appearance")
+    b.open()
+    assert not b._turning.isActive() and later(600) == "ember"
+    b.set("appearance.palette_rotate", "hourly")
+    assert b._turning.isActive() and b._turning.interval() <= 60_020 and card() == "ember"
+    b.set("appearance.palette_next", "cycle")
+    kept = len(seen.shared)
+    with qtbot.assertNotEmitted(b.paletteChanged):
+        assert later(49) == "ember"
+    with qtbot.waitSignals([b.paletteChanged, b.changed], timeout=WAIT):
+        assert later(1) == "neon"
+    assert card() == "neon" and len(seen.shared) == kept  # worked out, not written
+    b.choose("tags")
+    with qtbot.assertNotEmitted(b.changed):  # what is typed in another group's rows stays
+        assert later(60) == "ocean"
+    b.choose("appearance")
+    assert card() == "ocean"
+    b.set("appearance.palette", "volt")
+    assert card() == "volt" and later(60) == "brass"
+    b.set("appearance.palette_rotate", "never")
+    assert seen.shared[-1] == ("appearance", {"palette": "brass", "palette_rotate": "never"})
+    assert not b._turning.isActive() and later(60 * 24) == "brass" == card()
+    b.shut()
+
+
+def test_a_rotation_goes_on_after_a_restart_by_the_turns_that_passed(qapp):
+    """R6.2.4: opened again two days later, the palette two further on, with no word of it."""
+    look = {"palette": "ruby", "palette_rotate": "daily", "palette_next": "cycle",
+            "palette_since": "2026-12-17T20:00:00Z"}  # fmt: skip
+    seen = Seen()
+    b = Preferences(preferences.applied(state(), Change(SHARED, "appearance", look)),
+                    seen.hooks(), clock=Wall(), zone=UTC)  # fmt: skip
+    assert b.property("palette") == palettes.of("citrine") and seen.shared == []
+    assert b._turning.isActive()
+    b.shut()
+    assert not b._turning.isActive()
 
 
 def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(bridge, qtbot):
@@ -911,6 +1005,54 @@ def test_a_palettes_card_recolours_the_window_at_once_and_is_kept(shell, qtbot, 
     for size in (tour.SHOT, (960, 600)):  # six cards to a row, then four
         shell.window.resize(*size)
         settle(shell, qtbot)
+        assert layout.faults(shell.window) == [], size
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_rotate_palettes_two_buttons_are_clicked_beside_each_other_and_kept(
+    shell, qtbot, tmp_path, qtlog
+):
+    """R6.2.4, R13.8: Random and Cycle take no click while it is Never; with Hourly they do, both
+    kept in the shared settings.json; where the window is narrow the second is under the first."""
+    prefs = shell.prefs
+    prefs.go({"settings": "appearance"})
+    settle(shell, qtbot)
+
+    def part(name):
+        return find(shell, f"choice_appearance.palette_{name}")
+
+    def kept():
+        look = settings.load(settings.shared_path(shell_env(tmp_path)), str(tmp_path)).appearance
+        return look.palette_rotate, look.palette_next, look.palette, look.palette_since is not None
+
+    click(shell, part("next_cycle"))
+    assert not part("next_cycle").isEnabled() and not part("next_cycle").property("chosen")
+    click(shell, part("rotate_hourly"))
+    qtbot.waitUntil(lambda: part("rotate_hourly").property("chosen"), timeout=WAIT)
+    settle(shell, qtbot)
+    click(shell, part("next_cycle"))
+    qtbot.waitUntil(lambda: part("next_cycle").property("chosen"), timeout=WAIT)
+    qtbot.waitUntil(lambda: kept() == ("hourly", "cycle", "ember", True), timeout=WAIT)
+
+    def right(name):  # where a button ends: its last segment's end and the 3 px round it
+        last = find(shell, f"choice_appearance.{name}")
+        return last.mapToScene(QPointF(last.width() + 3, 0)).x()
+
+    line = find(shell, "row_appearance.theme")
+    ends = line.mapToScene(QPointF(line.width(), 0)).x()
+    assert [right(n) for n in ("theme_light", "palette_next_cycle", "analyzer_bands_128")] == [
+        pytest.approx(ends, abs=1)] * 3  # fmt: skip
+
+    def beside():  # both buttons on one line, or the second under the first
+        often, following = (part(n).mapToScene(QPointF(0, 0)) for n in
+                            ("rotate_daily", "next_random"))  # fmt: skip
+        return following.y() == often.y() and following.x() > often.x()
+
+    for size, one_line in ((tour.SHOT, True), ((960, 600), True), ((860, 600), False)):
+        shell.window.resize(*size)
+        settle(shell, qtbot)
+        qtbot.waitUntil(lambda wanted=one_line: beside() == wanted, timeout=WAIT)
         assert layout.faults(shell.window) == [], size
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 

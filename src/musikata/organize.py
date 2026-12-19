@@ -164,7 +164,7 @@ def done_text(outcome: Outcome[Any], followed: Followed, adding: bool = False,
     verb = ("Copied" if way == COPY else "Moved") if adding else "Moved"
     if outcome.cancelled:
         whole = done + failed + len(outcome.left)
-        text = f"{verb} {done:,} of {plural(whole, 'file')}: cancelled before the rest"
+        text = f"{verb} {done:,} of {plural(whole, 'file')}: canceled before the rest"
     elif failed:
         first = outcome.failed[0]
         text = (f"{verb} {done:,} of {plural(done + failed, 'file')}:"

@@ -1268,6 +1268,10 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"appearance": {"theme": None}}, "appearance.theme isn't"),
         ({"appearance": {"palette": "dusk"}}, "appearance.palette isn't ember or neon or ocean"),
         ({"appearance": {"palette": None}}, "appearance.palette isn't"),
+        ({"appearance": {"palette_rotate": "weekly"}}, "appearance.palette_rotate isn't never or"),
+        ({"appearance": {"palette_next": 1}}, "appearance.palette_next isn't random or cycle"),
+        ({"appearance": {"palette_since": "noon"}}, "appearance.palette_since isn't a time"),
+        ({"appearance": {"palette_since": "2026-12-19T18:10:00"}}, "appearance.palette_since isn"),
         ({"appearance": {"tint": 1}}, "appearance.tint isn't true or false"),
         ({"appearance": {"text_size": 70}}, "appearance.text_size isn't 80 to 200 per cent"),
         ({"appearance": {"text_size": 210}}, "appearance.text_size isn't 80 to 200 per cent"),
@@ -1296,6 +1300,7 @@ def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
     a = got.appearance
     assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
     assert a.smooth_scrolling and a.open_on_double_click and a.palette == "ember"
+    assert (a.palette_rotate, a.palette_next, a.palette_since) == ("never", "random", None)
 
 
 def test_the_palette_is_ember_unless_the_shared_file_names_another_and_is_kept_valid(tmp_path):
@@ -1317,6 +1322,26 @@ def test_the_palette_is_ember_unless_the_shared_file_names_another_and_is_kept_v
     doc["appearance"]["palette"] = "dusk"
     with pytest.raises(jsonschema.ValidationError):
         validate(doc, SCHEMA)
+
+
+def test_rotate_palettes_fields_are_read_in_any_case_and_kept_valid(tmp_path):
+    """R6.2.4, A2.10: three fields added within format 1, beside the palette it started from."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"palette_rotate": " Hourly "}}))
+    assert settings.load(str(path), HOME).appearance.palette_rotate == "hourly"
+    when = "2026-12-19T18:10:00Z"
+    for rotate in settings.PALETTE_ROTATES:
+        for following in settings.PALETTE_NEXTS:
+            own = {"palette": "iris", "palette_rotate": rotate, "palette_next": following,
+                   "palette_since": when}  # fmt: skip
+            assert settings.set_appearance(str(path), HOME, "Other", **own)
+            doc = json.loads(path.read_text())
+            validate(doc, SCHEMA)
+            assert doc["format"] == 1 and doc["appearance"] == own
+            got = settings.load(str(path), HOME)
+            assert got.problems == ()
+            shown = settings.shared_values(got)["appearance"]
+            assert {k: shown[k] for k in own} == own
 
 
 def test_smooth_scrolling_is_on_unless_the_shared_file_says_off_and_is_kept_when_changed(tmp_path):

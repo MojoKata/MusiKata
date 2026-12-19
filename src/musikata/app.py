@@ -725,7 +725,7 @@ def load(
     serve(engine, "covers", covers)  # its first image asked for here, on the GUI thread (A1.3)
     # the covers' colours (R6.2.2), picked off the GUI thread and kept beside their thumbnails
     tints = Tints(covers.image, cache)
-    tints.set_on(shared.appearance.tint)  # Tint views with the cover's colour (R13.8)
+    tints.set_on(shared.appearance.tint)  # Tint views with the cover's color (R13.8)
     # Now Playing (R11.4), its visualization (R11.4.5) and the analyzer's bands and speed (R11.3.1)
     # as the shared settings keep them
     look = shared.appearance

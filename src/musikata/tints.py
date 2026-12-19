@@ -177,7 +177,7 @@ class Tints(QObject):
         self._pending = 0
         self._lock = threading.Lock()
         self._revision = 0
-        self.on = True  # Tint views with the cover's colour (R6.2.2, R13.8)
+        self.on = True  # Tint views with the cover's color (R6.2.2, R13.8)
         self._found.connect(self._on_found)
 
     @Slot(str, result=str)
@@ -214,7 +214,7 @@ class Tints(QObject):
             self._jobs.put(url)
 
     def set_on(self, on: bool) -> None:
-        """Tint views with the cover's colour (R13.8) turned on or off: every binding that asked
+        """Tint views with the cover's color (R13.8) turned on or off: every binding that asked
         reads again at once."""
         if on != self.on:
             self.on = on

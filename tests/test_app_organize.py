@@ -123,7 +123,7 @@ def test_the_message_says_what_moved_what_didnt_and_the_playlists_updated():
         "Moved 1 of 3 files: b.wav it can't be written, and 1 more"
     )
     cancelled = Outcome(saved=[1], cancelled=True, left=[job])
-    assert done_text(cancelled, Followed()) == "Moved 1 of 2 files: cancelled before the rest"
+    assert done_text(cancelled, Followed()) == "Moved 1 of 2 files: canceled before the rest"
     assert done_text(ok, Followed(failed=["the library"])) == (
         "Moved 2 files; the library will follow at the next scan"
     )
@@ -446,7 +446,7 @@ def test_cancel_stops_the_moves_before_the_next_file(root, qtbot, monkeypatch):
         with qtbot.waitSignal(o.history_.messageChanged, timeout=WAIT):
             o.run()
         assert len(gate) == 1
-        assert "cancelled before the rest" in o.history_.property("message")["text"]
+        assert "canceled before the rest" in o.history_.property("message")["text"]
     finally:
         o.shut()
         o.history_.close()

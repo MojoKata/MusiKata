@@ -7,7 +7,7 @@ import "."
 // it identifies, file after file, what it does now (fingerprinting, asking AcoustID) and how far it
 // has come, Cancel stopping it at once; then Only fill empty tags or Correct tags that differ, Keep
 // my genres and Save MusicBrainz ids (R16.5.1), and Look up tags' preview (PreviewTable, R3.7) with
-// how sure each match is in a pill in its last column, the files not recognised listed after with
+// how sure each match is in a pill in its last column, the files not recognized listed after with
 // why; and the footer saying what was sent and to whom (R16.3), the files and changes that will be
 // saved, Cancel and Save N files (R3.8). A failure says which in R16.7's words, with Identify again.
 // While lookups are off, R16.2's question comes first. While the music root is read-only (R1.5.2)

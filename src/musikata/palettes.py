@@ -1,4 +1,4 @@
-"""The colour palettes (R6.2.3, Settings › Appearance › Colour palette, R13.8): for each, the
+"""The colour palettes (R6.2.3, Settings › Appearance › Color palette, R13.8): for each, the
 colours MusiKata draws with that are its own, in the dark theme and the light: the visualizations'
 gradient (`cyan`, `accent`, `pink`, named for Neon's), the progress, the accent's shades (links,
 what is behind a selection, the primary buttons and the words on them) and the Genres tiles' eight

@@ -55,7 +55,7 @@ R16.6. **Identify by sound.** For files whose tags and path say nothing of what 
 attention, R2.8, the Problems panel, R2.8.1, and on any selection of songs), **Identify…**
 fingerprints each file on the computer (A7.3), asks AcoustID which recording it is, and shows the
 tags of the best match in the preview of R16.5.1, with how sure the match is. Files with no match
-are listed as "Not recognised" and left alone; it doesn't guess.
+are listed as "Not recognized" and left alone; it doesn't guess.
 
 R16.7. **When a lookup fails.** With no network, a service that doesn't answer, or nothing found,
 the dialog says which ("Couldn't reach musicbrainz.org. Check the connection and try again.",

@@ -168,7 +168,7 @@ class Batch[T]:
             len(out.saved),
             total,
             f", {len(out.failed)} failed" if out.failed else "",
-            f", cancelled before {len(out.left)}" if out.cancelled else "",
+            f", canceled before {len(out.left)}" if out.cancelled else "",
         )
         return out
 

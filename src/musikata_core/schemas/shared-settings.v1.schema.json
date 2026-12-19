@@ -269,7 +269,29 @@
             "amethyst",
             "mono"
           ],
-          "description": "The colour palette (R6.2.3): none, or one this version doesn't know, is Ember"
+          "description": "The color palette (R6.2.3): none, or one this version doesn't know, is Ember; while it rotates, the one the rotation started from (R6.2.4)"
+        },
+        "palette_rotate": {
+          "enum": [
+            "never",
+            "hourly",
+            "daily"
+          ],
+          "description": "Rotate palette (R6.2.4): how often the next palette takes its turn, on the hour or at midnight"
+        },
+        "palette_next": {
+          "enum": [
+            "random",
+            "cycle"
+          ],
+          "description": "How the next palette is picked (R6.2.4): each once in a random order before any comes again, or in the picker's order"
+        },
+        "palette_since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When the rotation started from `palette` (R6.2.4), a time as A2.10 writes one: the palette that shows is worked out from it"
         },
         "visualization": {
           "enum": [

@@ -1119,7 +1119,7 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
     if reason == WORDS:
         return "The words didn't match", "Nothing changed. Pair again for new words."
     if reason == CANCELLED:
-        return (f"{name} cancelled", _NOTHING) if e.by_other else None
+        return (f"{name} canceled", _NOTHING) if e.by_other else None
     if reason == UNANSWERED:  # the side that never pressed Pair just closes
         unpressed_request = not e.calling and not e.pressed
         return None if e.they_pressed or unpressed_request else (f"{name} didn't answer", _NOTHING)

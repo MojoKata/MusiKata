@@ -1091,9 +1091,9 @@ def x05_about(p):
     text(p, lx + 82, ly + 38, "Version 0.1.0", 14, "muted")
     by = ly + 86
     text(p, lx, by, "Plays, tags and organizes your music. Free software: you may", 14, "text", w=w - 56)
-    text(p, lx, by + 20, "share and change it under its licence.", 14, "text", w=w - 56)
+    text(p, lx, by + 20, "share and change it under its license.", 14, "text", w=w - 56)
     # the fingerprint, on two lines where it doesn't fit on one
-    rows = (("Licence", ["GNU General Public License, version 3 or later"], "text", False),
+    rows = (("License", ["GNU General Public License, version 3 or later"], "text", False),
             ("Project", ["github.com/MojoKata/MusiKata"], "accentHi", False),
             ("Release key", ["ABCD 1234 ABCD 1234 ABCD", "1234 ABCD 1234 ABCD 1234"], "text", True))
     ry = by + 56
@@ -5175,7 +5175,7 @@ def s01_settings(p):
 def s05_settings_appearance(p):
     """Settings › Appearance (R13.8) in Ember, the palette chosen: under Theme the colour palettes
     (R6.2.3, #218), a card each with a small waveform in its colours, the chosen one outlined and
-    ticked, the pointer on Sunset's; then the rows as built, those past the dialog's foot scrolled to.
+    ticked, the pointer on Sunset's; Rotate palette (R6.2.4), Never as it starts; then the rows as built, those past the dialog's foot scrolled to.
     The group's rows are preferences.py's; the group's pill says which file they are in (R13.9)."""
     from musikata import palettes
     l01_albums(p)
@@ -5197,9 +5197,9 @@ def s05_settings_appearance(p):
         line(p, cx, yy + rh, cx + cw, yy + rh, "border")
         return rh + 8
 
-    def seg(yy, opts, on):
+    def seg(yy, opts, on, right=None):
         sw = sum(tw(o, 12, 600) + 24 for o in opts) + 6
-        sx = cx + cw - sw
+        sx = (cx + cw if right is None else right) - sw
         rect(p, sx, yy + 6, sw, 30, 8, "input", "border")
         xx = sx + 3
         for i, o in enumerate(opts):
@@ -5218,6 +5218,14 @@ def s05_settings_appearance(p):
     def switch_off(v):
         toggle(p, cx + cw - 36, v + 12, False)
 
+    often, following = ["Never", "Hourly", "Daily"], ["Random", "Cycle"]   # Rotate palette (R6.2.4)
+
+    def rotate(v):   # how often, and beside it how the next is picked, dimmed while Never
+        seg(v, often, 0, cx + cw - seg_w(following) - 10)
+        p.setOpacity(0.45)
+        seg(v, following, 0)
+        p.setOpacity(1)
+
     themes, bands, speeds = ["Match system", "Dark", "Light"], ["48", "96", "128"], ["0.5×", "1×", "2×"]
     sands = ["Fine", "Medium", "Coarse"]   # Cymatic's sand (R11.6.3)
     cycles = ["10 s", "15 s", "30 s", "60 s"]   # Cymatic cycle (R11.6.5)
@@ -5227,7 +5235,7 @@ def s05_settings_appearance(p):
     def cards(yy):
         """The palettes, six to a row under the row's words; returns where the pointer is, and
         where they end."""
-        text(p, cx, yy, "Colour palette", 13.5, "text", 600)
+        text(p, cx, yy, "Color palette", 13.5, "text", 600)
         text(p, cx, yy + 22, "The visualizations, progress, buttons and selection.", 12, "muted")
         gap, high = 10, 70
         wide = (cw - 5 * gap) / 6
@@ -5256,6 +5264,8 @@ def s05_settings_appearance(p):
     _h = row(yy, "Theme", "Match system follows the system's light or dark.", lambda v: seg(v, themes, 1),
              seg_w(themes)); yy += _h
     at, yy = cards(yy)
+    _h = row(yy, "Rotate palette", "Palettes take turns, hourly or daily.", rotate,
+             seg_w(often) + 10 + seg_w(following)); yy += _h
     _h = row(yy, "Analyzer bands", "How many bands the 3D analyzer draws, from 32 Hz to 16 kHz.",
              lambda v: seg(v, bands, 1), seg_w(bands)); yy += _h
     _h = row(yy, "Analyzer speed", "How fast the analyzer's landscape moves back.", lambda v: seg(v, speeds, 1),
@@ -5266,8 +5276,8 @@ def s05_settings_appearance(p):
              "the music.", switch_off, 36); yy += _h
     _h = row(yy, "Cymatic cycle", "How long each pattern holds while Cycle pattern is on.",
              lambda v: seg(v, cycles, 1), seg_w(cycles)); yy += _h
-    _h = row(yy, "Tint views with the cover's colour",
-             "An album's page, Now Playing and Folders' cards take their cover's colour.", switch, 36); yy += _h
+    _h = row(yy, "Tint views with the cover's color",
+             "An album's page, Now Playing and Folders' cards take their cover's color.", switch, 36); yy += _h
     _h = row(yy, "Text size", "Scales the whole window.", lambda v: seg(v, sizes, 2), seg_w(sizes)); yy += _h
     _h = row(yy, "Smooth scrolling", "Glide when the wheel scrolls; faster when it turns quickly", switch, 36); yy += _h
     _h = row(yy, "Open on double-click", "A click selects a folder, album, artist or genre; a double click opens it",
@@ -5886,7 +5896,7 @@ def s08_sync_refused(p):
          "both (R20.10); Desktop takes this computer's new key in place, keeping its plays and history (R20.12). "
          "Once Explain's 10 minutes are up, the next refusal reads \"Desktop refused this computer\" again.", 12,
          "faint")
-    tooltip(p, sx + 14, sy - 44, "Colour in Sync's listings")
+    tooltip(p, sx + 14, sy - 44, "Color in Sync's listings")
     pointer(p, sx + 2, sy + 2)
 
 
@@ -6063,7 +6073,7 @@ def s09_sync_pairing(p):
 
 ENDINGS = (   # what ends a pairing, as the panel says it (R20.10, R20.11), each closed by Close
     ("THE WORDS DIDN'T MATCH", ("warn", "The words didn't match", "Nothing changed. Pair again for new words.")),
-    ("DESKTOP PRESSED CANCEL", ("warn", "Desktop cancelled", "Nothing changed.")),
+    ("DESKTOP PRESSED CANCEL", ("warn", "Desktop canceled", "Nothing changed.")),
     ("NO ANSWER IN A MINUTE", ("warn", "Desktop didn't answer", "Nothing changed.")),
     ("DESKTOP PAIRING WITH ANOTHER", ("warn", "Desktop is busy.", "Press Find computers there and pick this computer.")),
     ("NO ANSWER AT ITS ADDRESS", ("warn", "Couldn't reach Desktop.", "Press Find computers there.")),

@@ -1,7 +1,7 @@
 """Identify by sound's steps (src/musikata_core/online/identify.py; R16.6, R16.5.1, R16.9, R16.7,
 A7.2, A7.3): each file fingerprinted, asked of AcoustID at its pace, the recording and its release
 chosen, the release fetched from MusicBrainz and mapped as Look up tags maps it; the preview with
-how sure each match is; the files not recognised left alone; what stops a run.
+how sure each match is; the files not recognized left alone; what stops a run.
 
 The answers are played back through the client (A7.8), each the service's own, recorded on
 2026-11-29 with MusiKata's User-Agent and key: `acoustid/lookup-aria.json`, AcoustID's lookup of the

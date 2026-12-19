@@ -42,10 +42,11 @@ playlists (`.m3u8`, UTF-8; or `.m3u` in the system's encoding for old players).
 R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGain: Album, Track or Off
 (R7.5), and the pre-amp for songs without it; **Resume where I left off** (on) (R1.8).
 
-R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); under it the **Colour palette**,
+R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); under it the **Color palette**,
 a card for each palette with its name and a small waveform in its colours, which its tooltip names,
-Ember chosen to start (R6.2.3); the visualization's bands and
-speed (R11.3.1), **Cymatic sand** (R11.6.3) and **Cycle pattern** (R11.6.5), each as its gear in Now Playing sets it; **Cymatic cycle**, 10, 15, 30 or 60 seconds, 15 by default, set only here (R11.6.5); **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 80 % to 200 %
+Ember chosen to start (R6.2.3); under that **Rotate palette**, Never, Hourly or Daily, and beside it
+Random or Cycle, dimmed while it is Never (R6.2.4); the visualization's bands and
+speed (R11.3.1), **Cymatic sand** (R11.6.3) and **Cycle pattern** (R11.6.5), each as its gear in Now Playing sets it; **Cymatic cycle**, 10, 15, 30 or 60 seconds, 15 by default, set only here (R11.6.5); **Tint views with the cover's color** (on) (R6.2.2); **Text size**, 80 % to 200 %
 in a browser's steps, 80, 90, 100, 110, 125, 150, 175 and 200 % (R18.3); **Smooth scrolling** (on)
 glides a view where the wheel sends it (R6.13), and **Open on double-click** (on) has a click select
 a folder, album, artist or genre and a double click open it (R6.12.2); **Reduce motion**: Match

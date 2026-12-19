@@ -204,7 +204,7 @@ def test_a_covers_shade_is_picked_with_its_colour_kept_beside_it_and_shown_with_
 ):
     make, pictures, cache = made
     t = make()
-    t.set_on(False)  # Tint views with the cover's colour off (R13.8): the shade still comes
+    t.set_on(False)  # Tint views with the cover's color off (R13.8): the shade still comes
     assert t.shade(url(BLUE)) == "" and t.of(url(BLUE)) == ""
     with qtbot.waitSignal(t.changed, timeout=WAIT):
         pass
