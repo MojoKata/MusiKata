@@ -12,7 +12,7 @@ The preview is Look up tags' and Infer from path's (preview.Preview, PreviewTabl
 row per file, each value the match changes with the old one struck through above the new, and a
 last column, Match, with how sure each match is in a pill ("Sure", "Likely", "Doubtful", its tooltip
 AcoustID's score and what it found, `mark_of`), a doubtful one unchecked; the files AcoustID can't
-name listed after them as "Not recognised" (or why else: not fingerprinted, not reached) and left
+name listed after them as "Not recognized" (or why else: not fingerprinted, not reached) and left
 alone. Its options are Look up tags': Only fill empty tags or Correct tags that differ (R3.5), Keep
 my genres, Save MusicBrainz ids (R16.5.1). **Save N files** writes the files checked through the
 batch, its entry in the change history kept first (R3.8, R4.7, R4.9). The footer says what was sent
@@ -78,11 +78,11 @@ def progress_of(i: int, total: int, what: str, name: str) -> str:
 
 
 def found_text(found: int, total: int) -> str:
-    """What the run found, once it has ended: 2 of 3 files recognised; None of the 3 files
+    """What the run found, once it has ended: 2 of 3 files recognized; None of the 3 files
     recognised."""
     if not found:
-        return f"None of the {plural(total, 'file')} recognised" if total > 1 else "Not recognised"
-    return f"{found:,} of {plural(total, 'file')} recognised"
+        return f"None of the {plural(total, 'file')} recognized" if total > 1 else "Not recognized"
+    return f"{found:,} of {plural(total, 'file')} recognized"
 
 
 def mark_of(word: str, tip: str) -> dict[str, str]:

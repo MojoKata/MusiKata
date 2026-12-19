@@ -99,6 +99,11 @@ PALETTES = (
     "ruby", "tangerine", "citrine", "emerald", "cobalt", "iris", "amethyst", "mono",
 )  # fmt: skip
 PALETTE = "ember"
+# R6.2.4, R13.8: Rotate palette, how often the next palette takes its turn and how it is picked
+PALETTE_ROTATES = ("never", "hourly", "daily")
+PALETTE_ROTATE = "never"
+PALETTE_NEXTS = ("random", "cycle")
+PALETTE_NEXT = "random"
 TEXT_SIZES = (80, 200)  # R18.3, R13.8: the text size in per cent, at least and at most
 # its steps, as a browser's zoom has them (#143): the zoom keys step through them and Settings
 # offers them; a value kept between two (an older MusiKata's 120, a hand edit) is read as the
@@ -115,7 +120,9 @@ class Appearance:
     (R11.3.1); Cymatic's sand, one of CYMATIC_SANDS, set from its gear and kept (R11.6.3), its
     Cycle pattern, on or off (off by default), set from its gear or Settings, and the seconds each
     figure holds while it cycles, one of CYMATIC_CYCLES, set only in Settings (R11.6.5); the
-    colour palette, one of PALETTES (R6.2.3); and its
+    color palette, one of PALETTES (R6.2.3), with Rotate palette's how often, one of
+    PALETTE_ROTATES, how the next is picked, one of PALETTE_NEXTS, and when the rotation started
+    from `palette`, a time as A2.10 writes one, None when it never has (R6.2.4); and its
     Lyrics switch, on or off (R17.3); and Smooth scrolling (R6.13) and Open on
     double-click (R6.12.2), each on or off, on by default. An older version's `minimize_for_mini`
     (Minimize MusiKata when the mini player opens, gone with the second window, #143) is no longer
@@ -136,6 +143,9 @@ class Appearance:
     cymatic_cycle: bool = False
     cymatic_cycle_seconds: int = 15
     palette: str = PALETTE
+    palette_rotate: str = PALETTE_ROTATE
+    palette_next: str = PALETTE_NEXT
+    palette_since: str | None = None
 
 
 SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, each its own switch
@@ -411,8 +421,19 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
         )
         every = default.cymatic_cycle_seconds
     palette = _choice(value, "palette", PALETTES, default.palette, problems, "appearance")
+    rotate = _choice(
+        value, "palette_rotate", PALETTE_ROTATES, default.palette_rotate, problems, "appearance"
+    )
+    following = _choice(
+        value, "palette_next", PALETTE_NEXTS, default.palette_next, problems, "appearance"
+    )
+    kept = value.get("palette_since")
+    since = time_of(kept)
+    if kept is not None and since is None:
+        problems.append(f"appearance.palette_since isn't a time with its zone: {kept!r}; none")
     look = (lyrics, theme, tint, size, motion, smooth, double, sand, cycle, int(every), palette)
-    return Appearance(shown, int(bands), float(seconds), *look)
+    turning = (rotate, following, since)
+    return Appearance(shown, int(bands), float(seconds), *look, *turning)
 
 
 def _online(value: object, problems: list[str]) -> Online:
@@ -896,6 +917,8 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
             "smooth_scrolling": a.smooth_scrolling, "open_on_double_click": a.open_on_double_click,
             "cymatic_sand": a.cymatic_sand, "cymatic_cycle": a.cymatic_cycle,
             "cymatic_cycle_seconds": a.cymatic_cycle_seconds, "palette": a.palette,
+            "palette_rotate": a.palette_rotate, "palette_next": a.palette_next,
+            "palette_since": a.palette_since,
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,

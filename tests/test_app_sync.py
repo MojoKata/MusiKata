@@ -770,7 +770,7 @@ def test_the_panel_and_the_request_show_each_stage_and_its_buttons(given, want):
 ENDINGS = [
     (pairing.Ending(pairing.WORDS), "The words didn't match",
      "Nothing changed. Pair again for new words."),
-    (pairing.Ending(pairing.CANCELLED, by_other=True), "Desktop cancelled", "Nothing changed."),
+    (pairing.Ending(pairing.CANCELLED, by_other=True), "Desktop canceled", "Nothing changed."),
     (pairing.Ending(pairing.UNANSWERED, pressed=True), "Desktop didn't answer", "Nothing changed."),
     (pairing.Ending(pairing.BUSY, by_other=True), "Desktop is busy.",
      "Press Find computers there and pick this computer."),
@@ -1511,9 +1511,9 @@ def test_find_computers_and_its_page_read_their_words_from_the_bridge():
         "page.shown.blocked",
     ):
         assert word in page, word
-    assert 'qsTr("Colour in Sync\'s listings")' in page
+    assert 'qsTr("Color in Sync\'s listings")' in page
     assert 'qsTr("Tell that computer why for the next 10 minutes")' in page
-    assert sync_app.COLOUR_TIP == "Colour in Sync's listings"
+    assert sync_app.COLOUR_TIP == "Color in Sync's listings"
     assert sync_app.EXPLAIN_TIP == "Tell that computer why for the next 10 minutes"
     side = tree.qml("Sidebar.qml")
     assert "side.sync.cardShown" in side and "side.openSync()" in side

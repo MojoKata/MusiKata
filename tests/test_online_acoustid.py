@@ -3,7 +3,7 @@ lookup, played back through the client from recorded answers (A7.8), in the shap
 them (testing.md, "Shapes"); MusiKata's application key, read at each lookup; and a lookup in a
 build whose key is emptied failing at once with a message, sending nothing.
 
-Why: Identify by sound (R16.6) stands on this; a result naming no recording is "Not recognised",
+Why: Identify by sound (R16.6) stands on this; a result naming no recording is "Not recognized",
 never a guess, and AcoustID's own errors must say why rather than crash.
 
 The recorded answers (tests/data/online/acoustid/) are AcoustID's own, recorded on 2026-11-29 with

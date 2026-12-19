@@ -119,13 +119,13 @@ Item {
                 objectName: "aboutWhat"
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: qsTr("Plays, tags and organizes your music. Free software: you may share and change it under its licence.")
+                text: qsTr("Plays, tags and organizes your music. Free software: you may share and change it under its license.")
                 color: Theme.text
                 font { family: Theme.sans; pixelSize: 14 }
             }
             Fact {
                 objectName: "aboutLicence"
-                label: qsTr("Licence")
+                label: qsTr("License")
                 value: dialog.about.licence
             }
             Fact {

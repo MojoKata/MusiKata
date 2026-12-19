@@ -119,7 +119,7 @@ class Failure:
             NOT_FOUND: f"{h} found nothing.",
             LIMITED: f"{h} is limiting how often it is asked from this network. Try again later.",
             BROKEN: f"{h}'s answer couldn't be read. Try again later.",
-            CANCELLED: "Cancelled.",
+            CANCELLED: "Canceled.",
         }.get(self.kind, f"The lookup from {h} failed.")
 
 

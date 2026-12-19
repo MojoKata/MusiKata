@@ -163,7 +163,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound (R16.6)
 # over Needs attention's Unnamed, on the demo library's files whose tags and path say nothing, their
 # fingerprints and AcoustID's answers played back (`fingerprints`, `Services`): two recognised, Sure
-# and Likely, one Doubtful and unchecked, one Not recognised, the footer saying what was sent. L15
+# and Likely, one Doubtful and unchecked, one Not recognized, the footer saying what was sent. L15
 # has no mockup: Needs attention's Find covers… (R16.4.1) over its Suggestions, on the first
 # three of its albums, a doubtful one unchecked. L16 has no mockup: Glass Harbor's Find lyrics
 # (R17.4) over its page, its songs but Signal Fires (which has its .lrc) looked up from the

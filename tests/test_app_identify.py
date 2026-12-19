@@ -1,7 +1,7 @@
 """Identify by sound in the running app (src/musikata/identify.py, IdentifyDialog.qml; R16.6,
 R16.5.1, R16.2, R16.3, R16.7, R1.5.2, R4.9, A7.3): files that say nothing identified one after
 another with progress and Cancel, previewed as Look up tags previews with how sure each match is in
-a pill, the files not recognised listed and left alone; Save writing the files checked as one change
+a pill, the files not recognized listed and left alone; Save writing the files checked as one change
 Undo puts back; R16.2's question; R16.7's failures; and, in a build whose AcoustID key is
 emptied, Identify by sound faded wherever it is offered, sending nothing; with MusiKata's key in its
 one constant, offered with no other change.
@@ -179,7 +179,7 @@ def test_the_files_are_identified_one_after_another_and_previewed_with_how_sure_
 ):
     """R16.6: each file fingerprinted and asked of AcoustID, the release's tags previewed as Look up
     tags previews them (R16.5.1), with how sure each match is in a pill, the doubtful one unchecked;
-    the file not recognised listed as such and left alone; what was sent (R16.3)."""
+    the file not recognized listed as such and left alone; what was sent (R16.3)."""
     _music, index = root
     ident.open_entries(attention.unnamed(index.read()))
     assert ident.property("opened") and ident.property("loading")
@@ -188,10 +188,10 @@ def test_the_files_are_identified_one_after_another_and_previewed_with_how_sure_
         "3 files, each fingerprinted on this computer and looked up on AcoustID. Nothing is"
         " written until you save."
     )
-    assert ident.property("status") == "2 of 3 files recognised" and ident.property("ended")
+    assert ident.property("status") == "2 of 3 files recognized" and ident.property("ended")
     r = rows(ident)
     assert [x["file"] for x in r] == ["track01.flac", "track02.flac", "track03.flac"]
-    assert [x["note"] for x in r] == ["", "", "Not recognised"]
+    assert [x["note"] for x in r] == ["", "", "Not recognized"]
     assert [x["mark"].get("word") for x in r] == ["Sure", "Doubtful", None]
     assert [x["mark"].get("tone") for x in r[:2]] == ["ok", "warn"]
     assert r[0]["mark"]["tip"].startswith("AcoustID is 97 % sure: Neap Tide by Lumen Drift, on"
@@ -235,7 +235,7 @@ def test_its_options_are_look_up_tags_and_the_preview_follows(root, ident, qtbot
 @pytest.mark.slow
 def test_save_writes_the_files_checked_as_one_change_that_undo_puts_back(root, ident, qtbot):
     """R16.6, R3.8, R4.9, R16.9: the file checked written with its recording's ids, one entry in
-    the change history, the doubtful one and the one not recognised left alone."""
+    the change history, the doubtful one and the one not recognized left alone."""
     music, index = root
     ident.open_entries(attention.unnamed(index.read()))
     done(ident, qtbot)
@@ -435,7 +435,7 @@ def test_cancel_stops_at_once_and_what_was_found_stays(root, qtbot, qapp):
         assert 0 < f.property("progress") < 1
         f.cancel()
         qtbot.waitUntil(lambda: not f.property("finding"), timeout=WAIT)
-        assert f.property("status") == "Stopped · 1 of 3 files recognised"
+        assert f.property("status") == "Stopped · 1 of 3 files recognized"
         assert [x["note"] for x in rows(f)] == ["", "Not looked up", "Not looked up"]
         f.cancel()
         assert not f.property("opened")
@@ -491,9 +491,9 @@ def test_what_identify_by_sound_says():
     assert identify_app.progress_of(0, 1, "asking", "a.mp3") == (
         "Asking api.acoustid.org about 1 of 1: a.mp3…"
     )
-    assert identify_app.found_text(0, 1) == "Not recognised"
-    assert identify_app.found_text(0, 3) == "None of the 3 files recognised"
-    assert identify_app.found_text(1, 1) == "1 of 1 file recognised"
+    assert identify_app.found_text(0, 1) == "Not recognized"
+    assert identify_app.found_text(0, 3) == "None of the 3 files recognized"
+    assert identify_app.found_text(1, 1) == "1 of 1 file recognized"
     assert identify_app.mark_of("Likely", "tip") == {"word": "Likely", "tip": "tip",
                                                      "tone": "accent"}  # fmt: skip
     assert identify_app.mark_of("", "") == {}

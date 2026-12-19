@@ -33,15 +33,16 @@ import logging
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from musikata_core import albums, organize, patterns, settings
 from musikata_core.genres import BUILT_IN as BUILT_IN_GENRES
 
-from . import palettes
+from . import palettes, rotation
 from .bridges import shown_path
 from .models import Searcher, size_text
 from .scrolling import Scrolling
@@ -82,6 +83,10 @@ SCALES = (("windows-media", "Windows Media"), ("musikata", "MusiKata"))  # R10.4
 SPEEDS = ((6.0, "0.5×"), (3.0, "1×"), (1.5, "2×"))  # the 3D analyzer's gear's (R11.3.1)
 SANDS = (("fine", "Fine"), ("medium", "Medium"), ("coarse", "Coarse"))  # Cymatic's gear's (R11.6.3)
 CYCLES = tuple((s, f"{s} s") for s in settings.CYMATIC_CYCLES)  # Cymatic cycle's (R11.6.5)
+ROTATES = (("never", "Never"), ("hourly", "Hourly", "On the hour"),
+           ("daily", "Daily", "At midnight"))  # fmt: skip  # Rotate palette's (R6.2.4)
+NEXTS = (("random", "Random", "Every palette once, in a random order, before any comes again"),
+         ("cycle", "Cycle", "In the order of the cards above"))  # fmt: skip
 MOTION = (("system", "Match system"), ("on", "On"), ("off", "Off"))  # R18.5
 LYRICS = (("lrc", "Beside the song as .lrc"), ("tags", "In the song's tags"), ("both", "Both"))
 KINDS = (("m3u8", ".m3u8 (UTF-8)"), ("m3u", ".m3u (for old players)"))  # R13.6
@@ -113,8 +118,9 @@ class State:
     root's settings can't be changed ("" when they can, R1.5.2); the sound outputs (id, name),
     the folders a .musikataignore keeps out (R2.11.1), the Organize layout's example from the
     library (R13.4), text typed into a field that isn't a value yet, by row, the bytes the
-    lookup cache holds (R13.10), and whether a music folder is open (`folder`: not on the first
-    start's window, R13.1, where the folder's groups wait for one)."""
+    lookup cache holds (R13.10), whether a music folder is open (`folder`: not on the first
+    start's window, R13.1, where the folder's groups wait for one), and the palette that shows,
+    where Rotate palette has gone on from the one kept (`showing`, R6.2.4; "": the one kept)."""
 
     root: settings.Root = field(default_factory=settings.Root)
     shared: Mapping[str, Mapping[str, object]] = field(
@@ -129,6 +135,7 @@ class State:
     typed: Mapping[str, str] = field(default_factory=dict)
     cache: int = 0
     folder: bool = True
+    showing: str = ""
 
 
 def dark_of(theme: str, system: str) -> bool:
@@ -157,8 +164,9 @@ def locked_text(root_dir: str, writable: bool, newer: bool) -> str:
 # ---------- the rows (R13.2 to R13.8, R13.10, R13.11) ----------
 
 
-def _options(pairs: Sequence[tuple[object, str]]) -> list[dict[str, Any]]:
-    return [{"value": v, "label": label} for v, label in pairs]
+def _options(pairs: Sequence[tuple[object, ...]]) -> list[dict[str, Any]]:
+    """A control's choices from (value, label) or (value, label, tooltip)."""
+    return [dict(zip(("value", "label", "tip"), p, strict=False)) for p in pairs]
 
 
 def _row(key: str, name: str, about: str, kind: str, file: str, **more: Any) -> dict[str, Any]:
@@ -171,7 +179,8 @@ def _row(key: str, name: str, about: str, kind: str, file: str, **more: Any) -> 
 def rows_of(group: str, state: State) -> list[dict[str, Any]]:
     """The rows of `group` as QML shows them: each a dict of its key, name, the line saying what it
     does (`about`), its control (`kind`: choice, switch, number, text, list, buttons, menu,
-    palette) and that control's value and choices, the file it is in (ROOT or SHARED), what is
+    palette) and that control's value and choices (and, beside it, a `second` choice's, a row
+    within the row: how Rotate palette picks the next), the file it is in (ROOT or SHARED), what is
     wrong with what was typed (`error`), whether it can be changed (`enabled`), and `later` when
     its effect is a later version's. With no music folder (`State.folder`), the folder's groups
     have none (`waiting_of`)."""
@@ -305,13 +314,21 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "switch", SHARED, value=play["resume"]),
         ]  # fmt: skip
     elif group == "appearance":
+        rotate = look.get("palette_rotate", settings.PALETTE_ROTATE)
         rows = [
             _row("appearance.theme", "Theme", "Match system follows the system's light or dark.",
                  "choice", SHARED, value=look["theme"], options=_options(THEMES)),
-            _row("appearance.palette", "Colour palette",
+            _row("appearance.palette", "Color palette",
                  "The visualizations, progress, buttons and selection.", "palette", SHARED,
-                 value=look.get("palette", settings.PALETTE), options=palettes.cards(),
-                 bars=list(palettes.BARS), wide=True),
+                 value=state.showing or look.get("palette", settings.PALETTE),
+                 options=palettes.cards(), bars=list(palettes.BARS), wide=True),
+            _row("appearance.palette_rotate", "Rotate palette",
+                 "Palettes take turns, hourly or daily.", "choice", SHARED,
+                 value=rotate, options=_options(ROTATES),
+                 second=_row("appearance.palette_next", "Next palette",
+                             "How the next palette is picked.", "choice", SHARED,
+                             value=look.get("palette_next", settings.PALETTE_NEXT),
+                             options=_options(NEXTS), enabled=rotate != "never")),
             _row("appearance.analyzer_bands", "Analyzer bands",
                  "How many bands the 3D analyzer draws, from 32 Hz to 16 kHz.", "choice", SHARED,
                  value=look["analyzer_bands"], options=_options([(48, "48"), (96, "96"),
@@ -330,8 +347,8 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
             _row("appearance.cymatic_cycle_seconds", "Cymatic cycle",
                  "How long each pattern holds while Cycle pattern is on.", "choice", SHARED,
                  value=look.get("cymatic_cycle_seconds", 15), options=_options(CYCLES)),
-            _row("appearance.tint", "Tint views with the cover's colour",
-                 "An album's page, Now Playing and Folders' cards take their cover's colour.",
+            _row("appearance.tint", "Tint views with the cover's color",
+                 "An album's page, Now Playing and Folders' cards take their cover's color.",
                  "switch", SHARED, value=look["tint"]),
             _row("appearance.text_size", "Text size", "Scales the whole window.", "choice",
                  SHARED, value=look["text_size"],
@@ -380,6 +397,12 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
         if row["file"] == ROOT and state.locked:
             row["enabled"] = False
     return rows
+
+
+def controls_of(group: str, state: State) -> list[dict[str, Any]]:
+    """The rows of `group` and the second control of each that has one (`second`: how the next
+    palette is picked, beside how often), each a row of its own to `change`."""
+    return [c for r in rows_of(group, state) for c in (r, r.get("second")) if c is not None]
 
 
 def waiting_of(group: str, state: State) -> str:
@@ -495,7 +518,7 @@ def change(key: str, value: object, state: State) -> Change | str:
     """What setting row `key` to `value` writes (`Change`), or why it can't be (the text the row
     shows); a row of the root's settings can't be changed while they are locked (R1.5.2), nor one
     of the folder's groups before a folder is chosen (R13.1)."""
-    row = next((r for g, _, _ in GROUPS for r in rows_of(g, state) if r["key"] == key), None)
+    row = next((r for g, _, _ in GROUPS for r in controls_of(g, state) if r["key"] == key), None)
     if row is None:
         opened = replace(state, folder=True)
         if key in FOLDER_ROWS or any(
@@ -672,8 +695,10 @@ class Preferences(QObject):
     the pill saying which file (R13.9) and the group's note, the Genre list's sheet (R9.6), and
     the theme shown (`dark`, R6.2) with ⋮'s theme items (R6.6). `system` says the system's
     colour scheme ("dark", "light" or "": unknown), read again when `systemChanged` is called.
-    With no music folder (the first start's, R13.1) it opens at General, and a folder's group
-    says it waits for one (`waiting`)."""
+    While the palette rotates (R6.2.4) it looks at the `clock`, in `zone` (None: the computer's),
+    as each hour turns and gives the theme the palette whose turn it is. With no music folder
+    (the first start's, R13.1) it opens at General, and a folder's group says it waits for one
+    (`waiting`)."""
 
     changed = Signal()  # open or not, the group, its rows, the sheet
     darkChanged = Signal()
@@ -690,9 +715,12 @@ class Preferences(QObject):
         system: Callable[[], str] = lambda: "",
         parent: QObject | None = None,
         sync: QObject | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        zone: tzinfo | None = None,
     ) -> None:
         super().__init__(parent)
         self.state, self.hooks, self._system = state, hooks or Hooks(), system
+        self._clock, self._zone = clock, zone  # Rotate palette's (R6.2.4); None: the computer's
         self._sync = sync  # the Sync page's bridge (musikata.sync), with a music folder open
         self._open = False
         # Tags, as S01 draws it, until one is chosen; General, first, while there is no music
@@ -702,7 +730,11 @@ class Preferences(QObject):
         self._sheet = False
         self._message = ""
         self._dark = self._work_out_dark()
-        self._palette = self._chosen_palette()
+        self._turning = QTimer(self)  # to the next look at the clock, while the palette rotates
+        self._turning.setSingleShot(True)
+        self._turning.timeout.connect(self.turnPalette)
+        self._palette = ""
+        self._work_out_palette()
         look = state.shared["appearance"]
         # the wheel's smooth scrolling (R6.13), as every view of the window reads it
         self._scrolling = Scrolling(
@@ -716,8 +748,18 @@ class Preferences(QObject):
     def _work_out_dark(self) -> bool:
         return dark_of(str(self.state.shared["appearance"]["theme"]), self._system())
 
-    def _chosen_palette(self) -> str:
-        return str(self.state.shared["appearance"].get("palette", settings.PALETTE))
+    def _work_out_palette(self) -> bool:
+        """The palette that shows now (R6.2.3, R6.2.4), and, while it rotates, the next look at
+        the clock; whether it is another than it was."""
+        look, now = self.state.shared["appearance"], self._clock()
+        palette = rotation.shown(look, now, self._zone)
+        if look.get("palette_rotate", "never") == "never":
+            self._turning.stop()
+        else:  # a moment past the hour, never just before it
+            self._turning.start(round(rotation.wait(now, self._zone) * 1000) + 20)
+        was, self._palette = self._palette, palette
+        self.state = replace(self.state, showing=palette)
+        return palette != was
 
     def _redo(self) -> None:
         look = self.state.shared["appearance"]
@@ -727,11 +769,19 @@ class Preferences(QObject):
         if dark != self._dark:
             self._dark = dark
             self.darkChanged.emit()
-        palette = self._chosen_palette()
-        if palette != self._palette:
-            self._palette = palette
+        if self._work_out_palette():
             self.paletteChanged.emit()
         self.changed.emit()
+
+    @Slot()
+    def turnPalette(self) -> None:  # noqa: N802
+        """The clock looked at while the palette rotates (R6.2.4): the one whose turn it is shown,
+        its card chosen where the picker is open. The rows of another group are left alone, with
+        what is being typed in them."""
+        if self._work_out_palette():
+            self.paletteChanged.emit()
+            if self._open and self._group == "appearance":
+                self.changed.emit()
 
     def set_locked(self, locked: str) -> None:
         """Why the root's settings can't be changed, now (R1.5.2: `locked_text`): the root found
@@ -834,7 +884,11 @@ class Preferences(QObject):
         """A row's control changed: kept and in effect at once (R13.1), or why it can't be said
         under the row. A text field's text that isn't a value yet is kept as typed (`typed`)."""
         found = change(key, value, self.state)
-        kind = next((r["kind"] for g, _, _ in GROUPS for r in rows_of(g, self.state)
+        if isinstance(found, Change) and key in rotation.KEYS:  # on from what shows (R6.2.4)
+            look = self.state.shared["appearance"]
+            fields = rotation.started(look, self._palette, found.fields, self._clock())
+            found = replace(found, fields=fields)
+        kind = next((r["kind"] for g, _, _ in GROUPS for r in controls_of(g, self.state)
                      if r["key"] == key), "")  # fmt: skip
         if isinstance(found, str) and kind == "text":
             self.state = replace(self.state, typed={**self.state.typed, key: str(value)})
@@ -941,6 +995,7 @@ class Preferences(QObject):
     def shut(self) -> None:
         """For closing the window: what is being looked for is waited on, its answer dropped."""
         self._closed = True
+        self._turning.stop()
         self._searcher.wait()
         self.hooks = Hooks()
 

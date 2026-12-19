@@ -169,7 +169,7 @@ def test_the_files_that_failed_are_listed_by_name_and_folder_with_why():
     assert edittags.failed_text(1) == "1 file wasn't saved"
     assert edittags.failed_text(3) == "3 files weren't saved"
     cancelled = Outcome(saved=[1, 2, 3], cancelled=True, left=[Job("a", {}), Job("b", {})])
-    assert saved_text(cancelled) == "Saved 3 of 5 files: cancelled before the rest"
+    assert saved_text(cancelled) == "Saved 3 of 5 files: canceled before the rest"
 
 
 # ---------- the bridge, over real files ----------

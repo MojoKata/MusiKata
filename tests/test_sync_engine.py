@@ -284,7 +284,7 @@ def test_an_ended_pairing_shows_why_or_nothing_and_a_name_before_its_commit():
     b.cancel()
     assert engine.shown(b, False, "x").over and engine.shown(b, False, "x").lines == ()
     a.closed(pairing.CANCELLED, True)
-    assert engine.shown(a, True, "x").lines == ("Laptop cancelled", "Nothing changed.")
+    assert engine.shown(a, True, "x").lines == ("Laptop canceled", "Nothing changed.")
     fresh = pairing.Pairing(session.Me(IDS["Studio"], "Studio", KEYS["Studio"]), clock,
                             lambda: None)  # fmt: skip
     assert engine.shown(fresh, True, "10.0.0.9", "Desk").name == "Desk"
@@ -690,7 +690,7 @@ def test_another_library_ends_after_the_words_and_nothing_is_written(make, tmp_p
 
 @slow
 def test_cancel_on_the_request_ends_both_and_ignores_the_caller(make, tmp_path):
-    """R20.10: Cancel ends the pairing on both ("Studio cancelled"), and that caller's next
+    """R20.10: Cancel ends the pairing on both ("Studio canceled"), and that caller's next
     request is answered busy for 30 minutes."""
     studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
     laptop = make("Laptop")
@@ -700,7 +700,7 @@ def test_cancel_on_the_request_ends_both_and_ignores_the_caller(make, tmp_path):
     words_on_both(studio, laptop)
     laptop.answer(CANCEL)
     assert wait_until(lambda: stage(studio) == "ended")
-    assert studio.state().pairing.lines == ("Laptop cancelled", "Nothing changed.")
+    assert studio.state().pairing.lines == ("Laptop canceled", "Nothing changed.")
     laptop.answer(CLOSE)
     assert wait_until(lambda: laptop.state().request is None)
     studio.answer(CLOSE)

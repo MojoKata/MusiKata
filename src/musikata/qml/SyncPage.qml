@@ -289,7 +289,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 colour: page.shown.colour
                 computer: page.shown.computer
-                tip: qsTr("Colour in Sync's listings")
+                tip: qsTr("Color in Sync's listings")
             }
             Box {
                 id: nameBox
@@ -659,7 +659,7 @@ Column {
                         y: 13
                         colour: copyRow.modelData.colour
                         computer: copyRow.modelData.computer
-                        tip: qsTr("Colour in Sync's listings")
+                        tip: qsTr("Color in Sync's listings")
                     }
                     Text {  // the name, then its state, as S06 draws them
                         id: copyName

@@ -229,7 +229,7 @@ def test_cancel_ends_a_wait_for_an_answer_at_once():
     t.join(WAIT_S)
     never.set()
     assert not t.is_alive() and out[0].failure.kind == http.CANCELLED
-    assert out[0].failure.text == "Cancelled."
+    assert out[0].failure.text == "Canceled."
 
 
 def test_cancel_ends_a_retrys_wait_and_one_set_before_asks_nothing():

@@ -668,7 +668,7 @@ def test_cancel_from_either_side_ends_both(side, stage):
     assert duo.p[side].ended == CANCELLED and pairing.ended_text(duo.p[side].ending, "X") is None
     name = "Laptop" if other == "b" else "Desktop"
     assert pairing.ended_text(duo.p[other].ending, name) == (
-        f"{name} cancelled",
+        f"{name} canceled",
         "Nothing changed.",
     )
     duo.p[side].cancel()  # again: nothing

@@ -168,7 +168,7 @@ def lookup(
     key: str | None = None,
 ) -> http.Result[list[Match]]:
     """The recordings `fingerprint` may be, surest first, or why there are none (R16.7; R16.6's
-    "Not recognised" is a result naming no recording). `key`: APPLICATION_KEY's, as it is now,
+    "Not recognized" is a result naming no recording). `key`: APPLICATION_KEY's, as it is now,
     unless given; without one (the constant emptied), nothing is sent."""
     key = key_of(key)
     if not key:

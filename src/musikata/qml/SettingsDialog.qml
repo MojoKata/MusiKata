@@ -5,12 +5,12 @@ import "."
 // The Settings dialog (R13.1, S01-settings-tags), a sheet over the main window as the app's
 // dialogs are (R6.8): "Settings" and its ×, the groups down the left, the chosen group's title with
 // the pill saying which settings file it is in (R13.9; on each row instead where a group's rows are
-// in both), then its rows, each a name, the line saying what it does and its control: a choice of
-// a few (S01's segments), a switch, a number, a text, a menu (the output device), buttons, the
-// colour palettes' cards (S05, R13.8), each with a small waveform in its colours, or a
-// list with Add, ↑, ↓ and × (Folders to skip, the articles, the user's path patterns). A change
-// takes effect at once; there is no Save button. A row whose effect comes later carries a Later
-// pill saying so. Genre list › Edit list… opens a sheet over it of the list, one genre a line
+// in both), then its rows, each a name, the line saying what it does and its control: a choice of a
+// few (S01's segments; Rotate palette has two), a switch, a number, a text, a menu (the output
+// device), buttons, the color palettes' cards (S05, R13.8), each with a small waveform in its
+// colors, or a list with Add, ↑, ↓ and × (Folders to skip, the articles, the user's path patterns).
+// A change takes effect at once; there is no Save button. A row whose effect comes later carries a
+// Later pill saying so. Genre list › Edit list… opens a sheet over it of the list, one genre a line
 // (R9.6). Esc, the × or a click beside it closes it. On the first start's window (FirstRun.qml), a
 // group of the music folder's says it waits for one in place of its rows (R13.1). What it shows and
 // does is the bridge's (musikata.preferences).
@@ -48,6 +48,62 @@ Item {
         ToolTip.delay: 400
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sw.toggled(!sw.on) }  // its own, never the rows' Flickable's
         Rectangle { x: sw.on ? 20 : 3; y: 3; width: 16; height: 16; radius: 8; color: sw.on ? Theme.knobOn : Theme.knob }
+    }
+
+    component Segments: Rectangle {  // a choice of a few (S01's segments): `of`, a row or its second
+        id: segments
+        property var of: null
+        visible: segments.of !== null
+        enabled: segments.of !== null && segments.of.enabled
+        width: visible ? parts.width + 6 : 0
+        height: visible ? 36 : 0
+        radius: 9
+        color: Theme.bg
+        border.color: Theme.border
+        opacity: enabled ? 1 : 0.45
+        Accessible.role: Accessible.Grouping
+        Accessible.name: segments.of !== null ? segments.of.name : ""
+        Row {
+            id: parts
+            x: 3
+            y: 3
+            Repeater {
+                model: segments.of !== null ? segments.of.options : []
+                Rectangle {
+                    id: segment
+                    required property var modelData
+                    readonly property bool chosen: modelData.value === segments.of.value
+                    // its own tip, or the row's, where either has one (Cymatic sand's: whose it is)
+                    readonly property string tip: modelData.tip || segments.of.tip || ""
+                    objectName: "choice_" + segments.of.key + "_" + modelData.value
+                    width: segmentText.implicitWidth + 24
+                    height: 30
+                    radius: 7
+                    color: chosen ? Theme.raised : (segmentHover.hovered ? Theme.hover : "transparent")
+                    border.color: (Theme.keyboard && activeFocus) ? Theme.accentHi : (chosen ? Theme.borderStrong : "transparent")
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData.label
+                    Accessible.checkable: true
+                    Accessible.checked: chosen
+                    Accessible.description: segment.tip
+                    ToolTip.visible: segmentHover.hovered && segment.tip !== ""
+                    ToolTip.text: segment.tip
+                    ToolTip.delay: 400
+                    function pick() { dialog.focusKey = segments.of.key; dialog.settings.set(segments.of.key, segment.modelData.value) }
+                    Keys.onSpacePressed: pick()
+                    HoverHandler { id: segmentHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: segment.pick() }
+                    Text {
+                        id: segmentText
+                        anchors.centerIn: parent
+                        text: segment.modelData.label
+                        color: segment.chosen ? Theme.text : Theme.muted
+                        font { family: Theme.sans; pixelSize: 13; weight: segment.chosen ? Font.DemiBold : Font.Normal }
+                    }
+                }
+            }
+        }
     }
 
     component Button: Rectangle {  // a row's button (S01's Edit list…)
@@ -395,54 +451,13 @@ Item {
                             width: childrenRect.width
                             height: childrenRect.height
 
-                            Rectangle {  // a choice of a few: segments
+                            Grid {  // a choice of a few, and a second beside it, or under it where the row is narrow
                                 visible: row.modelData.kind === "choice"
-                                width: visible ? segments.width + 6 : 0
-                                height: visible ? 36 : 0
-                                radius: 9
-                                color: Theme.bg
-                                border.color: Theme.border
-                                opacity: control.enabled ? 1 : 0.45
-                                Row {
-                                    id: segments
-                                    x: 3
-                                    y: 3
-                                    Repeater {
-                                        model: row.modelData.kind === "choice" ? row.modelData.options : []
-                                        Rectangle {
-                                            id: segment
-                                            required property var modelData
-                                            readonly property bool chosen: modelData.value === row.modelData.value
-                                            objectName: "choice_" + row.modelData.key + "_" + modelData.value
-                                            width: segmentText.implicitWidth + 24
-                                            height: 30
-                                            radius: 7
-                                            color: chosen ? Theme.raised : (segmentHover.hovered ? Theme.hover : "transparent")
-                                            border.color: (Theme.keyboard && activeFocus) ? Theme.accentHi : (chosen ? Theme.borderStrong : "transparent")
-                                            activeFocusOnTab: true
-                                            Accessible.role: Accessible.RadioButton
-                                            Accessible.name: modelData.label
-                                            Accessible.checkable: true
-                                            Accessible.checked: chosen
-                                            Accessible.description: row.modelData.tip || ""
-                                            // a row's tip, where it has one (Cymatic sand's: whose it is)
-                                            ToolTip.visible: segmentHover.hovered && (row.modelData.tip || "") !== ""
-                                            ToolTip.text: row.modelData.tip || ""
-                                            ToolTip.delay: 400
-                                            function pick() { dialog.focusKey = row.modelData.key; dialog.settings.set(row.modelData.key, segment.modelData.value) }
-                                            Keys.onSpacePressed: pick()
-                                            HoverHandler { id: segmentHover; cursorShape: Qt.PointingHandCursor }
-                                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: segment.pick() }
-                                            Text {
-                                                id: segmentText
-                                                anchors.centerIn: parent
-                                                text: segment.modelData.label
-                                                color: segment.chosen ? Theme.text : Theme.muted
-                                                font { family: Theme.sans; pixelSize: 13; weight: segment.chosen ? Font.DemiBold : Font.Normal }
-                                            }
-                                        }
-                                    }
-                                }
+                                columns: row.modelData.second && row.width >= 600 ? 2 : 1
+                                spacing: row.modelData.second ? 10 : 0  // one left out still takes its spacing
+                                horizontalItemAlignment: Grid.AlignRight
+                                Segments { of: row.modelData.kind === "choice" ? row.modelData : null }
+                                Segments { of: row.modelData.second || null }
                             }
                             Switch {
                                 id: toggle

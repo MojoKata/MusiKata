@@ -43,6 +43,15 @@ computer's colour in Sync (R20.12) are the same in every palette. A palette chos
 window at once. The icon the system shows (the taskbar, the Dock, the installers, the tray) is
 Ember's, whichever palette is chosen.
 
+R6.2.4. **Rotate palette.** Settings › Appearance (R13.8) can have the palettes take turns: **Never**
+(the default), **Hourly**, on the hour, or **Daily**, at midnight, by the computer's clock. The next
+is picked by **Random** (the default), every palette once in a random order before any comes again,
+or by **Cycle**, in the order of the picker's cards, the first after the last. A turn recolors the
+window at once and the picker shows its card chosen; the turns that pass while MusiKata is closed or
+the computer sleeps have passed. A palette chosen while they rotate shows at once, until the next
+turn, and the rotation goes on from it; a change to how often or how the next is picked leaves the
+palette that shows until the next turn, and Never keeps it.
+
 R6.3. **Sidebar.** The app's icon and name; **Library**: Albums, Artists, Songs, Genres, Folders
 and Needs attention with its count (R2.8); **Playlists** with **+** (R8.3) and each playlist
 with its count; the music root's card at the bottom (R2.1.1). The sidebar can be narrowed to its

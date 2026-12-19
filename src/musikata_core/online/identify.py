@@ -6,7 +6,7 @@ One file after another (`identified`), never in parallel (A7.2):
 1. its fingerprint and length, made by Chromaprint's fpcalc on this computer (fingerprint.made);
 2. AcoustID's lookup of them (acoustid.lookup, at AcoustID's pace of three a second, A7.2), and the
    recording chosen (`chosen`): the first recording with a release of the surest result, a result
-   under MIN_SCORE never taken, so a file AcoustID can't name surely is "Not recognised" and left
+   under MIN_SCORE never taken, so a file AcoustID can't name surely is "Not recognized" and left
    alone: it doesn't guess;
 3. the release the tags come from (`ranked`): of the releases AcoustID names for the recording, an
    album's before an EP's or a single's, one with no secondary type (a compilation's, a live
@@ -16,7 +16,7 @@ One file after another (`identified`), never in parallel (A7.2):
 What the release makes of the file is Look up tags' mapping (online.tagging: `mapped`, `applied`,
 `ids_of`, as Picard maps them, R16.9), under the same options (R16.5.1), and the preview is its
 (`plan`): a row per file, the files identified first, each with how sure AcoustID is (`sureness`:
-a word, with the detail in `detail`), those under LIKELY unchecked; the files not recognised, not
+a word, with the detail in `detail`), those under LIKELY unchecked; the files not recognized, not
 fingerprinted, or not reached listed after them with why, and left alone.
 
 All it sends is R16.1's: each file's fingerprint and length to AcoustID, then the id of the release
@@ -43,11 +43,11 @@ SENDS = ("Identifying by sound sends each file's audio fingerprint and length to
 SENT = ("Sent: each file's fingerprint and length to api.acoustid.org; release ids to"
         " musicbrainz.org")  # fmt: skip
 NO_KEY = "Identify by sound needs MusiKata's AcoustID key"  # a build whose constant is emptied
-NOT_RECOGNISED = "Not recognised"  # R16.6: left alone, never guessed
+NOT_RECOGNISED = "Not recognized"  # R16.6: left alone, never guessed
 NOT_LOOKED_UP = "Not looked up"  # cancelled, or a failure stopped the run, before it was reached
-NO_RELEASE = "Recognised, but no release of it could be had"
+NO_RELEASE = "Recognized, but no release of it could be had"
 NO_FPCALC = "no fpcalc"  # Failure.kind: fpcalc isn't there (fingerprint.MISSING)
-MIN_SCORE = 0.5  # AcoustID's score under which a result isn't taken: not recognised
+MIN_SCORE = 0.5  # AcoustID's score under which a result isn't taken: not recognized
 LIKELY = 0.7  # under this, a match is Doubtful, and unchecked
 SURE = 0.9  # from this, Sure
 TRIED = 3  # releases fetched at most, until one holds the recording
@@ -230,7 +230,7 @@ def plan(
     looked up): each file identified with its tags as its release gives them (tagging.mapped and
     applied, under `options`) and, with Save MusicBrainz ids, its release's ids (tagging.ids_of), a
     line under its file (Planned.lines), as Look up tags shows them; then the rest, unchanged, each
-    noted with why (Not recognised, …). The columns are SHOWN's, and each other field the matches
+    noted with why (Not recognized, …). The columns are SHOWN's, and each other field the matches
     change."""
     order = [i for i in range(len(songs)) if i in found and found[i].found]
     order += [i for i in range(len(songs)) if i not in order]
