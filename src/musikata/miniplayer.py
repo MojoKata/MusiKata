@@ -494,7 +494,7 @@ def keyed(
     """The card after an arrow key (`key`: left, right, up or down) while its menu's Move or Size
     (`mode`: "move", "size") is on (R15.2, R18.2): moved, or its right or bottom edge moved,
     STEP pixels (FINE when `fine`, Shift held), held within the `layout`'s limits. An edge moving
-    towards its screen's same edge snaps onto it within `distance`, as a drag's does (`snapped`);
+    toward its screen's same edge snaps onto it within `distance`, as a drag's does (`snapped`);
     one on it already goes past at the next key, onto a screen beside."""
     x, y, w, h = card
     step = FINE if fine else STEP
@@ -528,7 +528,7 @@ def keyed(
 
 def volume_after(volume: float, delta: int) -> float:
     """The volume after the wheel turned `delta` eighths of a degree (Qt's angleDelta): up a
-    VOLUME_STEP a notch, away from the user, and down towards them; held from 0 to 1."""
+    VOLUME_STEP a notch, away from the user, and down toward them; held from 0 to 1."""
     return max(0.0, min(1.0, round(volume + delta / NOTCH * VOLUME_STEP, 4)))
 
 

@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 
 GATHER = 1.0  # seconds a change waits for others before its rescan (A2.4)
 SETTLE = 2.0  # a file modified this recently may still be being written: looked at again
-OWN = 30.0  # seconds a write MusiKata made itself is recognised for (A2.4)
+OWN = 30.0  # seconds a write MusiKata made itself is recognized for (A2.4)
 LIMIT = "/proc/sys/fs/inotify/max_user_watches"  # Linux's limit on the folders a user watches
 CLOSING = 2.0  # seconds closing waits for a look that runs (Presence.close)
 LOOK = 5.0  # seconds between looks for a root, or a linked folder, that isn't there (R2.10)

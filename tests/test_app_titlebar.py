@@ -290,7 +290,7 @@ def name_of(item):
     return QAccessible.queryAccessibleInterface(item).text(QAccessible.Text.Name)
 
 
-def centre(item):
+def center(item):
     return item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
 
 
@@ -366,7 +366,7 @@ def test_full_sizes_pin_sits_in_the_title_bar_on_every_platform_and_steps_on_a_c
     else:
         assert not any(b.isVisible() for b in own)  # the system's own, at the left
         assert button.mapToScene(QPointF(button.width(), 0)).x() == pytest.approx(right)
-    QTest.mouseClick(window, LEFT, PLAIN, centre(button))
+    QTest.mouseClick(window, LEFT, PLAIN, center(button))
     assert pin.state == "top" and name_of(button) == "Pin: on top"
     assert actions.done == []
     window.requestActivate()
@@ -392,7 +392,7 @@ def test_each_button_calls_its_window_action(made, qtbot):
     window, bar, actions = made()
     buttons = tree.one(window.contentItem(), "buttons")
     for name in ("minimizeWindow", "maximizeWindow", "closeWindow"):
-        QTest.mouseClick(window, LEFT, PLAIN, centre(tree.one(buttons, name)))
+        QTest.mouseClick(window, LEFT, PLAIN, center(tree.one(buttons, name)))
     assert actions.done == ["minimize", "maximize", "close"]
 
 
@@ -402,7 +402,7 @@ def test_maximized_its_button_restores_and_says_so(made, qtbot):
     windows.show_as(window, QWindow.Visibility.Maximized)  # the system maximized it
     qtbot.waitUntil(lambda: bar.property("maximized"), timeout=WAIT)
     assert name_of(maximize) == "Restore"
-    QTest.mouseClick(window, LEFT, PLAIN, centre(maximize))
+    QTest.mouseClick(window, LEFT, PLAIN, center(maximize))
     assert actions.done == ["restore"]
     # no edges while maximized: a press at the left edge goes on to the window
     QTest.mousePress(window, LEFT, PLAIN, QPoint(2, 300))

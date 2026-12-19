@@ -35,5 +35,5 @@ The code a problem there would matter most in, read whole whenever it changes
 
 ## What to expect
 
-An acknowledgement of the report, then a fix in a release, with credit in its notes if wanted.
+An acknowledgment of the report, then a fix in a release, with credit in its notes if wanted.
 MusiKata is free software with one maintainer, so there are no fixed times.

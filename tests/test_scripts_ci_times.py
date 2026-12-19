@@ -120,7 +120,7 @@ def test_a_job_still_waiting_or_running_counts_to_now():
 
 
 def test_a_job_that_never_got_a_runner_waited_all_its_time_and_ran_nothing():
-    """Run 48616306692's macos-arm64: GitHub couldn't find a macOS runner, and cancelled the job
+    """Run 48616306692's macos-arm64: GitHub couldn't find a macOS runner, and canceled the job
     after 15 minutes; it shows a start at once, an empty runner name, runner 0 and no steps. It is a
     wait for a runner, so the run is over the budget by the queue, not by a job of ours."""
     stuck = dict(api_job("macos-arm64", 35, 35, 936, conclusion="cancelled"))
@@ -212,7 +212,7 @@ def test_the_trend_has_a_line_per_run():
     assert lines[3] == "| 2 | push master | 8m 20s | over | — | 0m 00s | 0m 45s | 3.0 s |"
 
 
-# a job's log as GitHub keeps it: each line stamped, the tools' colours kept (tier1's, run
+# a job's log as GitHub keeps it: each line stamped, the tools' colors kept (tier1's, run
 # 48962125679, #207)
 LOG = """2026-12-12T10:16:20.1000000Z == tier 1's gauge: 2.41s (sha256 of 1 MiB, 4,000 times)
 2026-12-12T10:20:47.7096946Z 9257 passed, 4 warnings in 265.40s (0:04:25)

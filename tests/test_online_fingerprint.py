@@ -117,8 +117,8 @@ def test_a_file_is_fingerprinted_or_says_why_not_in_plain_words(caplog):
     assert failed.value is None and failed.why == "fpcalc couldn't read it: Empty file"
     late = fingerprint.made("/m/a.flac", "/opt/fpcalc", ran(-1, timed_out=True), timeout=5)
     assert late.why == "fpcalc took over 5 seconds on a.flac"
-    stopped = fingerprint.made("/m/a.flac", "/opt/fpcalc", ran(-1, cancelled=True))
-    assert stopped.cancelled and stopped.value is None and stopped.why == ""
+    stopped = fingerprint.made("/m/a.flac", "/opt/fpcalc", ran(-1, canceled=True))
+    assert stopped.canceled and stopped.value is None and stopped.why == ""
     empty = fingerprint.made("/m/a.flac", "/opt/fpcalc", ran(out=b'{"duration": 1}'))
     assert empty.why.startswith("fpcalc gave no fingerprint")
 
@@ -148,19 +148,19 @@ def test_the_process_runs_to_its_end_and_gives_what_it_wrote():
     script = "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"
     got = fingerprint.run_process([sys.executable, "-c", script], 30, http.Cancel())
     assert (got.status, got.out.strip(), got.err.strip()) == (3, b"out", b"err")
-    assert not got.cancelled and not got.timed_out
+    assert not got.canceled and not got.timed_out
 
 
 @pytest.mark.slow
-def test_a_process_past_its_time_or_cancelled_is_stopped_at_once():
+def test_a_process_past_its_time_or_canceled_is_stopped_at_once():
     sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
     times = iter([0.0, 100.0, 100.0, 100.0])
     late = fingerprint.run_process(sleeper, 5, http.Cancel(), clock=lambda: next(times))
-    assert late.timed_out and not late.cancelled
+    assert late.timed_out and not late.canceled
     cancel = http.Cancel()
     cancel.set()
     stopped = fingerprint.run_process(sleeper, 60, cancel)
-    assert stopped.cancelled and not stopped.timed_out
+    assert stopped.canceled and not stopped.timed_out
     with pytest.raises(OSError):
         fingerprint.run_process(["/no/such/fpcalc"], 5, http.Cancel())
 

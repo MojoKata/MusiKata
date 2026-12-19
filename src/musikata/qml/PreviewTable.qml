@@ -6,7 +6,7 @@ import "."
 // the Edit tags panel's bulk tools show it (R4.5) and Infer from path does (R3): a row per file with
 // the columns the change fills, ▶ to preview its song (R7.11), and what the change notes under its
 // name ("Doesn't fit the pattern", R3.4). A value that will change shows the old value struck through in red
-// above the new one in green, "(empty)" in grey for none; each changed file has a checkbox, on at
+// above the new one in green, "(empty)" in gray for none; each changed file has a checkbox, on at
 // first, and unchecking it leaves the file alone; a file with no change is dimmed, unchecked. The
 // unchanged files after the last change end in "+ 3 more files, unchanged". A dialog's own last
 // column, which isn't a field, follows the fields' (Look up tags' "Length · on release",

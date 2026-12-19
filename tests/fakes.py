@@ -272,7 +272,7 @@ class Recorded:
 
 class FakeSleep:
     """The waits of the online client (A7.2), made by moving `clock` instead of sleeping; each
-    wait's seconds in `waits`. A wait ends as cancelled when its Cancel is set, or `cancel_at` of
+    wait's seconds in `waits`. A wait ends as canceled when its Cancel is set, or `cancel_at` of
     them have been made (then setting it)."""
 
     def __init__(self, clock, cancel_at=None):

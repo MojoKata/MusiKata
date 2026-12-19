@@ -132,7 +132,7 @@ def test_a_releases_date_is_written_as_musicbrainz_writes_it():
     assert acoustid.date_of(" 2003-05 ") == "2003-05"
 
 
-def test_a_fingerprint_it_cant_name_is_not_recognised():
+def test_a_fingerprint_it_cant_name_is_not_recognized():
     c, _net = client(("", recorded("acoustid/lookup-unknown")))
     assert acoustid.lookup(c, "AQAD", 30, key=KEY).failure.kind == http.NOT_FOUND
     known = varied("acoustid/lookup-unknown", lambda v: v["results"].append(

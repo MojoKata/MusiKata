@@ -1,9 +1,9 @@
-"""The colour palettes (src/musikata/palettes.py; R6.2.3, #218): every palette whole, its colours
+"""The color palettes (src/musikata/palettes.py; R6.2.3, #218): every palette whole, its colors
 reading as R18.4 asks in both themes, its Genres tiles apart from each other, the theme starting in
 the default, and the system's icon the default's.
 
-Why: a palette is a row of forty colours nobody sees together, and a wrong one shows only to whoever
-picks it: a link too faint to read, two genres in one colour, white bars lost on a pale icon."""
+Why: a palette is a row of forty colors nobody sees together, and a wrong one shows only to whoever
+picks it: a link too faint to read, two genres in one color, white bars lost on a pale icon."""
 
 import itertools
 import math
@@ -24,7 +24,7 @@ import app_icon  # noqa: E402
 
 THEMES = ("dark", "light")
 HEX = re.compile(r"#[0-9a-f]{6}")
-# Theme.qml's `tone: dark ? A : B`, the colours that are no palette's
+# Theme.qml's `tone: dark ? A : B`, the colors that are no palette's
 PLAIN = {
     name: dict(zip(THEMES, pair, strict=True))
     for name, *pair in re.findall(
@@ -48,25 +48,25 @@ def qml_theme(qapp):
     engine.deleteLater()
 
 
-def rgb(colour):
-    return tuple(int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+def rgb(color):
+    return tuple(int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
 
 
 def contrast(a, b):
-    """WCAG's contrast of two colours, 1 to 21."""
+    """WCAG's contrast of two colors, 1 to 21."""
     low, high = sorted(tints.luminance(rgb(c)) for c in (a, b))
     return (high + 0.05) / (low + 0.05)
 
 
-def over(colour, ground, share):
-    """`colour` at `share` of opacity over `ground`."""
-    mixed = (c * share + g * (1 - share) for c, g in zip(rgb(colour), rgb(ground), strict=True))
+def over(color, ground, share):
+    """`color` at `share` of opacity over `ground`."""
+    mixed = (c * share + g * (1 - share) for c, g in zip(rgb(color), rgb(ground), strict=True))
     return "#" + "".join(f"{round(v * 255):02x}" for v in mixed)
 
 
-def oklab(colour):
-    """A colour in OKLab, where a distance is about what an eye sees."""
-    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb(colour))
+def oklab(color):
+    """A color in OKLab, where a distance is about what an eye sees."""
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb(color))
     cone = [
         math.cbrt(x * r + y * g + z * b)
         for x, y, z in (
@@ -100,9 +100,9 @@ def test_each_palette_the_settings_know_is_whole_and_the_default_is_ember():
         for theme in THEMES:
             assert set(one[theme]) == {*palettes.TOKENS, "tiles"}
             assert len(set(one[theme]["tiles"])) == 8, (name, theme)
-        colours = [*one["icon"], *(c for t in THEMES for v in one[t].values()
+        colors = [*one["icon"], *(c for t in THEMES for v in one[t].values()
                                    for c in ([v] if isinstance(v, str) else v))]  # fmt: skip
-        assert all(HEX.fullmatch(c) for c in colours), name
+        assert all(HEX.fullmatch(c) for c in colors), name
     assert len({str(palettes.of(n)) for n in settings.PALETTES}) == 17
     assert palettes.of("dusk") is palettes.of("ember")  # a name that is none
 
@@ -126,14 +126,14 @@ def test_seven_palettes_are_of_one_hue_each_in_the_rainbows_order():
 
 @EVERY
 def test_the_texts_on_a_palettes_selection_are_at_least_4_5_to_1(name, theme):
-    """R18.4: a selected row's text, in the greys no palette changes."""
+    """R18.4: a selected row's text, in the grays no palette changes."""
     own = palettes.of(name)[theme]
     for ground, words in itertools.product(("sel", "accentSoft"), ("text", "cell", "muted")):
         assert contrast(PLAIN[words][theme], own[ground]) >= 4.5, (ground, words)
 
 
 @EVERY
-def test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1(name, theme):
+def test_what_is_drawn_in_a_palettes_colors_is_at_least_3_to_1(name, theme):
     """R18.4: links on every surface and on a selection, the accent's text, fills and outlines on
     every surface, a tick on the accent, and the primary button's words."""
     own = palettes.of(name)[theme]
@@ -145,7 +145,7 @@ def test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1(name, theme):
     assert min(contrast(own["primaryInk"], own[k]) for k in ("primaryA", "primaryB")) >= 3
 
 
-def test_every_button_on_the_primary_colours_has_their_words_colour():
+def test_every_button_on_the_primary_colors_has_their_words_color():
     """R18.4: the equalizer's own had the text's near black on them in the light theme."""
     for name in ("Btn.qml", "EqualizerPanel.qml"):
         button = re.search(
@@ -183,7 +183,7 @@ def test_the_marks_on_a_palettes_accent_show(name, theme, qml_theme):
 
 @EVERY
 def test_a_palettes_genre_tiles_are_told_apart_and_their_words_read(name, theme):
-    """R9.1: a tile is its colour at 30 % over the window, where the eight of the look before the
+    """R9.1: a tile is its color at 30 % over the window, where the eight of the look before the
     palettes came as near each other as 0.022 (its two greens) in the dark theme and 0.017 in the
     light one; its name and its line, in `cell`, are over that (R18.4)."""
     ground, tiles = PLAIN["bg"][theme], palettes.of(name)[theme]["tiles"]
@@ -201,9 +201,9 @@ def test_the_icons_white_bars_show_on_every_palettes_and_the_systems_is_the_defa
     assert tuple(zip((0.0, 0.55, 1.0), palettes.SYSTEM_ICON, strict=True)) == app_icon.STOPS
 
 
-def test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound():
-    """Theme.qml's own copy, shown until the window binds Settings', is Ember's to the colour, and
-    none of a palette's colours is written anywhere else in it."""
+def test_the_theme_starts_in_the_default_palette_and_takes_its_own_colors_from_the_one_bound():
+    """Theme.qml's own copy, shown until the window binds Settings', is Ember's to the color, and
+    none of a palette's colors is written anywhere else in it."""
     text = tree.qml("Theme.qml")
     start = text.index("property var palette: ({")
     copy = text[start : text.index("})", start)]

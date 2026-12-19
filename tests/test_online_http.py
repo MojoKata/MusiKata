@@ -121,7 +121,7 @@ def test_acoustid_three_a_second_and_the_others_one_at_a_time_without_a_wait():
                           "api.github.com": 0.0}  # fmt: skip
 
 
-def test_a_slow_answer_counts_towards_the_pace():
+def test_a_slow_answer_counts_toward_the_pace():
     clock = FakeClock()
     sleep = FakeSleep(clock)
 
@@ -228,7 +228,7 @@ def test_cancel_ends_a_wait_for_an_answer_at_once():
     cancel.set()
     t.join(WAIT_S)
     never.set()
-    assert not t.is_alive() and out[0].failure.kind == http.CANCELLED
+    assert not t.is_alive() and out[0].failure.kind == http.CANCELED
     assert out[0].failure.text == "Canceled."
 
 
@@ -236,10 +236,10 @@ def test_cancel_ends_a_retrys_wait_and_one_set_before_asks_nothing():
     clock = FakeClock()
     net = Recorded(("", http.Answer(503, b"")))
     got = client(net, clock, sleep=FakeSleep(clock, cancel_at=1)).get(MB)
-    assert got.failure.kind == http.CANCELLED and len(net.calls) == 1
+    assert got.failure.kind == http.CANCELED and len(net.calls) == 1
     cancel = http.Cancel()
     cancel.set()
-    assert client(net).get(MB, cancel).failure.kind == http.CANCELLED and len(net.calls) == 1
+    assert client(net).get(MB, cancel).failure.kind == http.CANCELED and len(net.calls) == 1
 
 
 def test_cancel_ends_a_wait_for_the_pace_and_for_the_host():
@@ -247,12 +247,12 @@ def test_cancel_ends_a_wait_for_the_pace_and_for_the_host():
     net = Recorded(("", OK))
     c = client(net, clock, sleep=FakeSleep(clock, cancel_at=1))
     assert c.get(MB).ok
-    assert c.get(MB).failure.kind == http.CANCELLED and len(net.calls) == 1  # the second's pace
+    assert c.get(MB).failure.kind == http.CANCELED and len(net.calls) == 1  # the second's pace
     limiter, cancel = http.Limiter(0.0, clock), http.Cancel()
     cancel.set()
-    assert not limiter.take(cancel)  # free, but cancelled: not held
+    assert not limiter.take(cancel)  # free, but canceled: not held
     assert limiter.take(http.Cancel())  # held by another lookup
-    assert not limiter.take(cancel)  # cancelled while it waits for the host
+    assert not limiter.take(cancel)  # canceled while it waits for the host
     limiter.give()
 
 
@@ -506,11 +506,11 @@ def test_a_download_stops_at_its_cancel_and_at_its_writers_error():
     cancel = http.Cancel()
 
     def write(part):
-        cancel.set()  # cancelled once the first part is written
+        cancel.set()  # canceled once the first part is written
 
     stream = streaming(b"0123456789")
     c = http.Client(lambda s: True, Recorded(), stream=stream)
-    assert c.download(GH, write, cancel).failure.kind == http.CANCELLED
+    assert c.download(GH, write, cancel).failure.kind == http.CANCELED
 
     def full(part):
         raise RuntimeError("no room")

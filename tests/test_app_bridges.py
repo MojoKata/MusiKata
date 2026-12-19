@@ -846,7 +846,7 @@ def test_a_file_saved_takes_its_row_from_the_write_and_the_rescan_its_change_sta
     index, music, tmp_path, qtbot
 ):
     """A2.4: a write MusiKata made (A3.4) updates its row from what was read back, and is
-    recognised by its path, size and time when the watcher reports it."""
+    recognized by its path, size and time when the watcher reports it."""
     clock = FakeClock()
     lib = bridges.Library(str(music), index, str(tmp_path), threads, clock=clock, watching=True)
     scanned(lib, qtbot)

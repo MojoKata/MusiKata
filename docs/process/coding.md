@@ -72,6 +72,10 @@ and mutation testing finds them only slowly.
 
 ## Style and types
 
+- **US English** in everything written: what the app shows, names, comments, docs and tests
+  (`color`, `center`, `canceled`). The few British words left are data other versions or programs
+  read (the sync log's `colour`, a pairing's `cancelled`, the cache's `-colour` files, GitHub's and
+  asyncio's `cancelled`) and stay as they are.
 - **ruff** lints and formats, at 100 columns, with its rules in `pyproject.toml`: pyflakes,
   pycodestyle's errors, import order, bugbear, pyupgrade and simplify. `ruff format` settles the
   layout; nothing is formatted by hand. A finding or an unformatted file fails tier 1.
@@ -189,7 +193,7 @@ and mutation testing finds them only slowly.
 
 ## QML
 
-- Colours, sizes, radii and fonts come from the design tokens of R6.2, never literals.
+- Colors, sizes, radii and fonts come from the design tokens of R6.2, never literals.
 - Every string the user sees goes through `qsTr` (R1.10).
 - Every control has an accessible name and role (R18.1); a test checks them.
 - An inline component (`component BarAction: Rectangle`) is named as nothing PySide converts:

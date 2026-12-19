@@ -347,14 +347,14 @@ SIGNAL_LYRICS = """[ar:Lumen Drift]
 [length:04:18]
 [offset:0]
 
-[00:21.50]Grey light on the breakwater
+[00:21.50]Gray light on the breakwater
 [00:26.00]gulls above the pier
 [00:30.40]every rope is fraying
 [00:34.90]every year a year
 [00:39.50]
 [01:12.00]Lanterns on the water line
 [01:16.40]counting ships that never came
-[01:20.90]every harbour keeps a light
+[01:20.90]every harbor keeps a light
 [01:25.30]every light a different name
 [01:30.00]
 [01:36.00][02:40.00]We were signal fires, burning on the shore
@@ -597,7 +597,7 @@ def encode(path: str, kind: str, seconds: float, tone: int) -> None:
 
 
 def cover_jpeg(seed: int, size: int) -> bytes:
-    """A made-up cover: two colours from the seed, blended corner to corner (PyAV's JPEG)."""
+    """A made-up cover: two colors from the seed, blended corner to corner (PyAV's JPEG)."""
     import av
     import numpy as np
 
@@ -614,7 +614,7 @@ def cover_jpeg(seed: int, size: int) -> bytes:
 
 
 def cover_png(seed: int, size: int) -> bytes:
-    """A made-up picture as a PNG: diagonal stripes of two colours from the seed (PyAV's PNG)."""
+    """A made-up picture as a PNG: diagonal stripes of two colors from the seed (PyAV's PNG)."""
     import av
     import numpy as np
 

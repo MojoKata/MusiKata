@@ -30,13 +30,13 @@ from musikata_core.analysis import peaks
 # ---------- the arithmetic ----------
 
 
-def test_as_many_bars_fit_as_their_width_and_gaps_allow_centred():
+def test_as_many_bars_fit_as_their_width_and_gaps_allow_centered():
     assert waveitem.slots(460, 2, 1.3) == (139, pytest.approx(1.3))
     assert waveitem.slots(2, 2, 1.3) == (1, 0.0)
     assert waveitem.slots(1, 2, 1.3) == (0, 0.0) and waveitem.slots(100, 0, 1) == (0, 0.0)
 
 
-def test_each_bar_is_a_capsule_mirrored_about_the_centre_line():
+def test_each_bar_is_a_capsule_mirrored_about_the_center_line():
     points = waveitem.capsules(np.array([10.0, 20.0], np.float32), np.array([8.0, 0.0]), 5.0, 2.0)
     per = waveitem.vertices_per_bar()
     assert points.shape == (2 * per, 2) and per == 18
@@ -62,7 +62,7 @@ def test_the_gradient_runs_from_cyan_through_violet_to_pink():
     assert got[5].tolist() == [100, 175, 244, 255]  # half way from cyan to violet
 
 
-def test_vertex_colours_have_their_alpha_multiplied_in():
+def test_vertex_colors_have_their_alpha_multiplied_in():
     got = waveitem.premultiplied(np.array([[200, 100, 50, 128], [10, 20, 30, 255]], np.uint8))
     assert got.tolist() == [[100, 50, 25, 128], [10, 20, 30, 255]]
 
@@ -120,7 +120,7 @@ def shown(view, qtbot, source, progress):
     return view.rootObject().findChild(waveitem.Waveform, "w")
 
 
-def test_the_bars_follow_the_play_head_and_draw_in_their_colours(view, qtbot):
+def test_the_bars_follow_the_play_head_and_draw_in_their_colors(view, qtbot):
     source = Source(np.zeros((0, 2), np.float32))
     item = shown(view, qtbot, source, 0.5)
     count = item.property("bars")

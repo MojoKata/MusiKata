@@ -184,7 +184,7 @@ def test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand(qapp):
                     ("appearance", {"cymatic_cycle": False})]  # fmt: skip
 
 
-def test_the_colour_palette_is_a_row_of_cards_under_theme_ember_to_start():
+def test_the_color_palette_is_a_row_of_cards_under_theme_ember_to_start():
     """R6.2.3, R13.8, #218: the seventeen palettes, a card each, kept in the shared settings."""
     keys = [r["key"] for r in preferences.rows_of("appearance", state())]
     assert keys[:2] == ["appearance.theme", "appearance.palette"]
@@ -960,7 +960,7 @@ def test_every_group_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
 
 
 @pytest.mark.slow
-def test_a_palettes_card_recolours_the_window_at_once_and_is_kept(shell, qtbot, tmp_path, qtlog):
+def test_a_palettes_card_recolors_the_window_at_once_and_is_kept(shell, qtbot, tmp_path, qtlog):
     """R6.2.3, R13.8: a click on a card, or Space on it, which keeps the focus; the window's icon
     and what is in the accent follow, in both themes; the shared settings.json says which."""
     prefs = shell.prefs
@@ -979,8 +979,8 @@ def test_a_palettes_card_recolours_the_window_at_once_and_is_kept(shell, qtbot, 
         prefs.open()
         return drawn
 
-    def near(colour, wanted):
-        rgb = zip(colour.getRgb()[:3], QColor(wanted).getRgb()[:3], strict=True)
+    def near(color, wanted):
+        rgb = zip(color.getRgb()[:3], QColor(wanted).getRgb()[:3], strict=True)
         return all(abs(a - b) <= 20 for a, b in rgb)  # a pixel or two into the gradient
 
     ember, neon, volt = (palettes.of(n) for n in ("ember", "neon", "volt"))

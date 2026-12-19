@@ -232,7 +232,7 @@ def pr_files(gh: Gh, pr: int) -> list[str]:
 
 def run_areas(gh: Gh, run: str) -> dict[str, Area]:
     """The areas the run's coverage job measured, from that job's log alone (a run's whole log
-    can't be had while one of its jobs has none, as one cancelled before it started)."""
+    can't be had while one of its jobs has none, as one canceled before it started)."""
     job = _coverage_job(gh, run)
     if job is None:
         raise SystemExit(

@@ -112,9 +112,9 @@ def test_the_minute_marks_fall_every_minute_or_every_few_on_a_long_song():
 # ---------- in the app ----------
 
 
-def png(colour):
+def png(color):
     image = QImage(300, 300, QImage.Format.Format_RGB32)
-    image.fill(QColor(colour))
+    image.fill(QColor(color))
     buf = QBuffer()
     buf.open(QBuffer.OpenModeFlag.WriteOnly)
     image.save(buf, "PNG")
@@ -666,8 +666,8 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
 @pytest.mark.slow
 def test_a_radial_analyzer_fills_the_view_as_the_3d_one_with_a_gear_of_only_its_bands(shell, qtbot):
     """R11.4.2, R11.5 to R11.5.3: the card and the gear as the 3D analyzer's, the gear saying and
-    setting only the bands; the ring a fifth of the window's shorter side across, centred, kept as
-    the bar slides away at rest while its centre glides down with the view's middle; drawing
+    setting only the bands; the ring a fifth of the window's shorter side across, centered, kept as
+    the bar slides away at rest while its center glides down with the view's middle; drawing
     while a song plays, stopped when paused."""
     now, p, window = shell.now, shell.player, shell.window
     clock = [1000.0]
@@ -711,7 +711,7 @@ def test_a_radial_analyzer_fills_the_view_as_the_3d_one_with_a_gear_of_only_its_
     rested = radial._parts.lay
     assert radial.height() == pytest.approx(height + bar.height())
     assert rested.radius == lay.radius and radial.mapToScene(QPointF(0, 0)).y() == top
-    assert rested.cy == pytest.approx(lay.cy + bar.height() / 2)  # its centre glides down
+    assert rested.cy == pytest.approx(lay.cy + bar.height() / 2)  # its center glides down
     p.toggle()  # plays: it draws
     qtbot.waitUntil(lambda: radial.property("running") and p.analyzer.on, timeout=WAIT)
     p.toggle()  # paused: it stops, its last frame kept
@@ -723,7 +723,7 @@ def test_a_radial_analyzer_fills_the_view_as_the_3d_one_with_a_gear_of_only_its_
 @pytest.mark.slow
 def test_the_pickers_x_clears_it_and_cleared_it_says_visualization_muted(shell, qtbot):
     """R11.4.5: the × left of the chevron clears the picker, not opening its menu; cleared, it
-    says "Visualization" in the muted colour with no icon and no ×, and the song and the queue
+    says "Visualization" in the muted color with no icon and no ×, and the song and the queue
     show (R11.4.3)."""
     now = shell.now
     shell.player.go({"queue": "Glass Harbor", "at": 1})
@@ -756,7 +756,7 @@ def test_the_pickers_x_clears_it_and_cleared_it_says_visualization_muted(shell, 
 def test_cymatic_fills_the_view_as_the_3d_analyzer_with_a_gear_of_only_its_sand(shell, qtbot):
     """R11.4.2, R11.6 to R11.6.4: the card and the gear as the 3D analyzer's, the gear saying and
     setting only the sand, kept; the figure three eighths of the window's shorter side in radius,
-    in the view's middle, its sand kept as the bar slides away at rest while the centre glides
+    in the view's middle, its sand kept as the bar slides away at rest while the center glides
     down with the view's middle; drawing while a song plays, stopped when paused."""
     now, p, window = shell.now, shell.player, shell.window
     clock = [1000.0]
@@ -1043,7 +1043,7 @@ def test_up_next_is_the_queue_in_its_order_pointing_down_to_its_button_closed_by
 ):
     """#161: the popup the bar's queue button opens lists the queue as Now Playing does, every song
     played first, its headings held at its top as it scrolls, each with its count and time; it is
-    centred over the queue button with a point down to it, has no x, and a click anywhere outside
+    centered over the queue button with a point down to it, has no x, and a click anywhere outside
     it closes it, but not one inside it, nor the queue button's own, which closes it once."""
     p = shell.player
     p.go({"queue": "Glass Harbor", "at": 3, "upNext": True})
@@ -1055,14 +1055,14 @@ def test_up_next_is_the_queue_in_its_order_pointing_down_to_its_button_closed_by
         "played", "played", "played", "now", "next",
     ]  # fmt: skip
     button, point = find(shell, "queueButton"), find(shell, "upNextPoint")
-    centre = button.mapToScene(QPointF(button.width() / 2, 0))
+    center = button.mapToScene(QPointF(button.width() / 2, 0))
     middle = panel.mapToScene(QPointF(panel.width() / 2, panel.height()))
-    assert middle.x() == pytest.approx(centre.x(), abs=1) or panel.mapToScene(
+    assert middle.x() == pytest.approx(center.x(), abs=1) or panel.mapToScene(
         QPointF(panel.width(), 0)
-    ).x() == pytest.approx(shell.window.width() - 16, abs=1)  # centred, or kept in the window
+    ).x() == pytest.approx(shell.window.width() - 16, abs=1)  # centered, or kept in the window
     tip = point.mapToScene(QPointF(point.width() / 2, point.height() / 2))
-    assert tip.x() == pytest.approx(centre.x(), abs=1)
-    assert middle.y() < centre.y() and centre.y() - middle.y() < 20  # just above the button
+    assert tip.x() == pytest.approx(center.x(), abs=1)
+    assert middle.y() < center.y() and center.y() - middle.y() < 20  # just above the button
     assert tree.named(shell.window.contentItem(), "closeUpNext") == []
     pinned = tree.one(panel, "upNextPinned")
     rows.setProperty("contentY", row_item(rows, 1).y() + 10)  # into the second song played
@@ -1117,7 +1117,7 @@ def test_now_playings_queue_has_no_title_its_buttons_icons_and_no_panel_nor_the_
 def test_the_cover_of_now_playing_an_album_and_a_folders_card_tint_what_is_behind_them(
     shell, qtbot
 ):
-    """R6.2.2, R2.9.4's Cards: the cover's colour behind Now Playing, an album's page and a
+    """R6.2.2, R2.9.4's Cards: the cover's color behind Now Playing, an album's page and a
     folder's card; nothing for a folder without a cover."""
     blue = tints.tint_of((0x22, 0x55, 0xCC))
     shell.player.go({"queue": "Glass Harbor", "at": 1})

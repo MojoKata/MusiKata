@@ -52,7 +52,7 @@ Item {
     property var ratings: null  // a star clicked in a row rates its song (R10.2)
     property var dragging: null  // folders and files dragged: the selection when the row is in it
     property var organize: null  // Organize files' dialog (R12.2)
-    property var tints: null    // Cards tinted with their covers' colours (R6.2.2)
+    property var tints: null    // Cards tinted with their covers' colors (R6.2.2)
     property var attention: null  // Show in file manager (R2.9.6), as Needs attention's Show in folder
     property var removing: null  // Move to trash and Ignore this folder (R2.11, R2.11.1); Delete's
     property var problems: null  // the Problems panel (R2.8.1): a mark's click, the menu's Problems
@@ -198,7 +198,7 @@ Item {
                 }
                 Repeater {
                     model: view.folders.chips
-                    Item {  // the buttons' height, the chip centred on their line
+                    Item {  // the buttons' height, the chip centered on their line
                         required property var modelData
                         width: stripChip.width
                         height: 36

@@ -53,7 +53,7 @@ import "."
 // them, and the song's progress shows as a thin gradient line along the window's foot while the
 // bar is away; the window's buttons under the pointer, the Equalizer panel and Up next keep them
 // shown, as the bar does (NowPlayingBar's `holding`). An album's page and Folders' Cards are
-// tinted with their covers' colours (R6.2.2, `tints`). The mini player (R15) is a mode of this one
+// tinted with their covers' colors (R6.2.2, `tints`). The mini player (R15) is a mode of this one
 // window (A1.8): its content (MiniPlayer.qml) is shown in place of the full-size content, from the
 // bar's pop-out button, ⋮ › Mini-player mode, F6 and Ctrl+Shift+M, and back from its menu and the
 // same keys; Ctrl+F6 steps through full size and its layouts (musikata.miniplayer). Python sets the
@@ -189,7 +189,7 @@ Window {
             card: win.dragging.card
             Component.onCompleted: win.dragging.setCard(dragCard)
         }
-        Rectangle {  // an album's page tinted with its cover's colour, behind its header (R6.2.2, L02)
+        Rectangle {  // an album's page tinted with its cover's color, behind its header (R6.2.2, L02)
             id: albumTint
             objectName: "albumTint"
             readonly property string tint: win.library.view === "album"
@@ -471,13 +471,13 @@ Window {
                 }
             }
         }
-        // the Up next popup (R7.2, #161, N08-up-next), over the views and the bar's edge: centred over
+        // the Up next popup (R7.2, #161, N08-up-next), over the views and the bar's edge: centered over
         // the bar's queue button and pointing down to it, kept in the window; a click anywhere
         // outside it closes it, and goes on to what it was on
         Item {
             id: upNextPlace
             readonly property var button: bar.queueButton
-            // the queue button's centre and top, in this item's parent: worked out again as it
+            // the queue button's center and top, in this item's parent: worked out again as it
             // opens and as the window changes, the bar's buttons moving with it
             property point at: Qt.point(0, 0)
             function place() { upNextPlace.at = button.mapToItem(upNextPlace.parent, button.width / 2, 0) }

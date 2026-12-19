@@ -1,6 +1,6 @@
 # R14. App log
 
-R14.1. MusiKata keeps a log of what it does that a user or a developer may need afterwards:
+R14.1. MusiKata keeps a log of what it does that a user or a developer may need afterward:
 start and stop with the version and platform, scans and their counts and times, every file
 written and why, errors reading or writing a file (with the path and the library's message),
 playback errors, and settings that were refused.

@@ -247,8 +247,8 @@ LIBRARY = [
 ]  # fmt: skip
 
 
-def test_the_indexs_tiles_count_a_song_towards_each_of_its_genres(index):
-    """R9.2: a song counts towards each of its genres; albums are counted once, a song on none
+def test_the_indexs_tiles_count_a_song_toward_each_of_its_genres(index):
+    """R9.2: a song counts toward each of its genres; albums are counted once, a song on none
     in none; covers are those of albums with a cover."""
     fill(index, LIBRARY)
     found, total = genres.read_tiles(index.read())

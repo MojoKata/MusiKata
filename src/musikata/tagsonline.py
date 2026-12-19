@@ -340,7 +340,7 @@ class LookUpTags(QObject):
             got: http.Result[list[covers.Scored]] = value
             self._finding, self._status = False, ""
             if got.failure is not None:
-                if got.failure.kind != http.CANCELLED:
+                if got.failure.kind != http.CANCELED:
                     self._message = got.failure.text
                 else:
                     self._status = "Stopped"
@@ -450,7 +450,7 @@ class LookUpTags(QObject):
             self._problem = f"{failed_text(len(self._failed))}: {name} {first.why}"
             self.changed.emit()
             return
-        if not out.cancelled:
+        if not out.canceled:
             self._closing()
         self.changed.emit()
 

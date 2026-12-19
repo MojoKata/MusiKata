@@ -216,7 +216,7 @@ def _is_text(item: QQuickItem) -> bool:
     if not any(item.inherits(t) for t in TEXTS) or not str(item.property("text") or "").strip():
         return False
     color = item.property("color")
-    return color is None or color.alpha() > 0  # one drawn in no colour shows nothing (T01's)
+    return color is None or color.alpha() > 0  # one drawn in no color shows nothing (T01's)
 
 
 def _is_shape(item: QQuickItem) -> bool:

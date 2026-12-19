@@ -3,7 +3,7 @@ in is found, one inside isn't, and a clip above the card doesn't excuse it (a ca
 view is still judged); a text its card, its cell or itself clips is cut off, while a list scrolling
 it out of sight isn't, but one that only scrolls down cuts what runs past its side; two texts drawn
 over each other overlap, unless an opaque card drawn later hides one, or they are one text drawn
-twice, or one is drawn in no colour; inside an open popup as anywhere else. The tests walk the tree
+twice, or one is drawn in no color; inside an open popup as anywhere else. The tests walk the tree
 with tests/tree.py."""
 
 import pytest
@@ -95,7 +95,7 @@ def test_a_long_text_in_a_card_and_in_a_controls_background_is_found(engine, qtb
     w.close()
 
 
-def test_filled_means_a_visible_rectangle_with_size_and_colour():
+def test_filled_means_a_visible_rectangle_with_size_and_color():
     assert not layout._filled(None) and not layout._filled("not an item")
 
 
@@ -109,7 +109,7 @@ Window {
         Text { x: 40; text: "%(over)s"; font.pixelSize: 13 }
         Text { y: 30; text: "Twice"; font.pixelSize: 13 }
         Text { y: 30; text: "Twice"; font.pixelSize: 13 }
-        Text { y: 30; x: 10; text: "unseen, in no colour"; color: "transparent" }
+        Text { y: 30; x: 10; text: "unseen, in no color"; color: "transparent" }
     }
     Text { x: 10; y: 100; text: "under the dialog"; font.pixelSize: 13 }
     Rectangle {  // a dialog's card, drawn after the text under it, opaque
@@ -151,7 +151,7 @@ def test_two_texts_drawn_over_each_other_overlap_unless_a_card_hides_one(engine,
     assert "'Signal Fires' overlaps 'over the title'" in lines
     assert "'seen through' overlaps 'behind it'" in lines
     # the dialog's card hides the text under it; one text drawn twice shows once; a text in no
-    # colour shows nothing; and the rows scrolled out of the list are hidden, not cut
+    # color shows nothing; and the rows scrolled out of the list are hidden, not cut
     assert not any("under the dialog" in line or "Twice" in line or "unseen" in line
                    or "row 3" in line for line in lines)  # fmt: skip
     cut = [line for line in lines if "is cut off by rows" in line]

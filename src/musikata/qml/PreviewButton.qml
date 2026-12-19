@@ -4,7 +4,7 @@ import QtQuick.Shapes
 import "."
 
 // A preview player (R7.11): ▶ plays the song by itself, the queue's song paused and the queue
-// untouched; ⏸ while it plays. Its ring, a thin arc in the accent colour round its circle from the
+// untouched; ⏸ while it plays. Its ring, a thin arc in the accent color round its circle from the
 // top clockwise, shows how far through its song it is (the Disc mini player's, with no track
 // under it: none at the start), and isn't clicked. What it shows is the previews' (`states`, by its
 // `key`, musikata.previews); a key not there is a button at rest. A song that can't play is faded

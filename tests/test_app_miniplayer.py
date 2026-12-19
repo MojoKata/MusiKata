@@ -399,10 +399,10 @@ def test_all_spaces_is_set_on_the_systems_window_only_where_it_can_be(qapp):
 
     on = allspaces.CAN_JOIN_ALL_SPACES
     move = allspaces.MOVE_TO_ACTIVE_SPACE
-    assert allspaces.behaviour_with(0, True) == on
-    assert allspaces.behaviour_with(move | 1 << 7, True) == on | 1 << 7  # the other bits kept
-    assert allspaces.behaviour_with(on | 1 << 7, False) == 1 << 7
-    assert allspaces.behaviour_with(0, False) == 0
+    assert allspaces.behavior_with(0, True) == on
+    assert allspaces.behavior_with(move | 1 << 7, True) == on | 1 << 7  # the other bits kept
+    assert allspaces.behavior_with(on | 1 << 7, False) == 1 << 7
+    assert allspaces.behavior_with(0, False) == 0
     message = allspaces.client_message(0x2A00005, 300, [1, 301, 0, 1])
     assert len(message) == 32
     assert message[:4] == bytes([33, 32, 0, 0])  # a client message of 32-bit data
@@ -853,9 +853,9 @@ def test_the_progress_line_runs_along_the_foot_inside_its_rounded_corners():
 # ---------- in the app ----------
 
 
-def png(colour):
+def png(color):
     image = QImage(300, 300, QImage.Format.Format_RGB32)
-    image.fill(QColor(colour))
+    image.fill(QColor(color))
     buf = QBuffer()
     buf.open(QBuffer.OpenModeFlag.WriteOnly)
     image.save(buf, "PNG")
@@ -1119,15 +1119,15 @@ def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
     assert find(window, "miniPin").isVisible() and find(window, "miniClose").isVisible()
     # every layout's controls: shuffle, previous, play/pause, next, repeat, then ⋮ (R15.4, M01)
     row = ["miniShuffle", "miniPrevious", "miniPlayPause", "miniNext", "miniRepeat", "miniMore"]
-    centres = [scene(find(window, n)).center().x() for n in row]
-    assert centres == sorted(centres)
+    centers = [scene(find(window, n)).center().x() for n in row]
+    assert centers == sorted(centers)
     assert all(find(window, n).isVisible() for n in row)
     assert not [i for i in items(window) if i.objectName() == "miniLogo"]  # no MusiKata icon
     more, last = scene(find(window, "miniMore")), scene(find(window, "miniCard"))
     if name in ("cover", "analyzer"):  # the controls run to the window's edge: ⋮ at its end
         assert last.right() - more.right() < 24
     else:  # ⋮ right after repeat
-        assert centres[5] - centres[4] <= centres[4] - centres[3]
+        assert centers[5] - centers[4] <= centers[4] - centers[3]
     assert window.minimumWidth() == lay.least[0] + 2 * MARGIN
     assert window.maximumHeight() == lay.most[1] + 2 * MARGIN
     shell.mini.go({})
@@ -1176,7 +1176,7 @@ def sized(shell, qtbot, width, height):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("size", [100, 150])
-def test_covers_controls_are_centred_on_the_card_at_each_of_its_sizes(shell, qtbot, size):
+def test_covers_controls_are_centered_on_the_card_at_each_of_its_sizes(shell, qtbot, size):
     """#150: Cover's controls sat at the left. Their places were M01's at 300 wide, fixed from
     the card's left, so play/pause was left of the middle there, further left the wider the card,
     and at its least width, 200, repeat lay past the card's edge. Play/pause is at the card's
@@ -1193,10 +1193,10 @@ def test_covers_controls_are_centred_on_the_card_at_each_of_its_sizes(shell, qtb
         card = find(window, "miniCard")
         middle = card.width() / 2
         boxes = [on_card(window, n) for n in row]
-        centres = [b.center().x() for b in boxes]
-        assert centres[2] == pytest.approx(middle, abs=0.5), (size, width, centres)
-        assert (centres[0] + centres[4]) / 2 == pytest.approx(middle, abs=0.5), (size, width)
-        steps = [b - a for a, b in itertools.pairwise(centres[:5])]
+        centers = [b.center().x() for b in boxes]
+        assert centers[2] == pytest.approx(middle, abs=0.5), (size, width, centers)
+        assert (centers[0] + centers[4]) / 2 == pytest.approx(middle, abs=0.5), (size, width)
+        steps = [b - a for a, b in itertools.pairwise(centers[:5])]
         assert max(steps) - min(steps) < 0.5, (size, width, steps)  # a step apart
         assert all(b.left() >= a.right() - 0.5 for a, b in itertools.pairwise(boxes)), (
             size, width, [(b.left(), b.right()) for b in boxes])  # fmt: skip
@@ -1653,14 +1653,14 @@ def test_each_radial_layout_has_its_analyzer_in_the_discs_place_then_a_thin_prog
     lay = ring._parts.lay
     assert lay.radius == 45 and len(ring._parts.rays) == 72
     card = find(window, "miniCard")
-    centre = ring.mapToItem(card, QPointF(lay.cx, lay.cy))
-    assert (centre.x(), centre.y()) == pytest.approx((132, 108))  # M05's, the Disc's middle
+    center = ring.mapToItem(card, QPointF(lay.cx, lay.cy))
+    assert (center.x(), center.y()) == pytest.approx((132, 108))  # M05's, the Disc's middle
     assert (ring.width(), ring.height()) == (212, 212)  # the disc's place: its ring and rays
     # a full ray ends inside it, by the item's own rule: 6 % of its side from its edge
     assert lay.start + lay.stub + lay.reach == pytest.approx(106 - 0.06 * 212)
     title, line = on_card(window, "miniTitle"), on_card(window, "miniLine")
     bar, play = on_card(window, "miniProgressLine"), on_card(window, "miniPlayPause")
-    tips = lay.start + lay.stub + lay.reach  # a full ray's end, from the centre
+    tips = lay.start + lay.stub + lay.reach  # a full ray's end, from the center
     assert ring.mapToItem(card, QPointF(lay.cx, lay.cy + tips)).y() <= title.top()
     assert title.bottom() <= line.top() + 4 and line.bottom() <= bar.top() < play.top()
     assert (bar.left(), bar.width(), bar.height()) == (28, 208, 2)
@@ -1677,10 +1677,10 @@ def test_each_radial_layout_has_its_analyzer_in_the_discs_place_then_a_thin_prog
     # at its largest, scaled with the card as the Disc's is
     sized(shell, qtbot, 420, 510)
     k = min(420 / 264, 510 / 320)
-    centre = ring.mapToItem(card, QPointF(lay.cx, lay.cy))
-    assert (centre.x(), centre.y()) == pytest.approx((210, 108 * k), abs=0.5)
+    center = ring.mapToItem(card, QPointF(lay.cx, lay.cy))
+    assert (center.x(), center.y()) == pytest.approx((210, 108 * k), abs=0.5)
     edge = ring.mapToItem(card, QPointF(lay.cx + lay.radius, lay.cy))
-    assert edge.x() - centre.x() == pytest.approx(45 * k, abs=0.5)
+    assert edge.x() - center.x() == pytest.approx(45 * k, abs=0.5)
 
 
 @pytest.mark.slow
@@ -1711,8 +1711,8 @@ def test_radial_cymatic_has_a_sand_plate_in_the_rings_place_and_the_rays_round_i
     assert plate._plate.cycle is None
     card = find(window, "miniCard")
     where = plate._plate.place
-    centre = plate.mapToItem(card, QPointF(where.cx, where.cy))
-    assert (centre.x(), centre.y()) == pytest.approx((132, 108))  # the ring's place
+    center = plate.mapToItem(card, QPointF(where.cx, where.cy))
+    assert (center.x(), center.y()) == pytest.approx((132, 108))  # the ring's place
     lay = ring._parts.lay
     whole = lay.start + lay.stub + lay.reach  # a full ray's end
     assert where.unit == pytest.approx(47) and where.unit < lay.radius < lay.start
@@ -1875,7 +1875,7 @@ def test_the_pin_shows_its_four_states_and_its_tooltip_where_all_spaces_can_be_s
 
 
 def inked(image, box):
-    """The colour in `box` of `image` farthest from the colour at its corner: what is drawn
+    """The color in `box` of `image` farthest from the color at its corner: what is drawn
     there, where it covers a pixel whole."""
     x0, y0, w, h = (round(v) for v in box)
     under = image.pixelColor(x0, y0)
@@ -1887,8 +1887,8 @@ def inked(image, box):
                key=away)  # fmt: skip
 
 
-def near(seen, colour, by=24):
-    want = QColor(colour)
+def near(seen, color, by=24):
+    want = QColor(color)
     return all(abs(a - b) <= by for a, b in zip(seen.getRgb()[:3], want.getRgb()[:3], strict=True))
 
 
@@ -1905,7 +1905,7 @@ def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, q
     settle(window, qtbot)
     pin = tree.named(window.contentItem(), "miniPin", visible=True)[0]
     over = name in ("cover", "card")
-    colours = {
+    colors = {
         "accentHi": palettes.of(settings.PALETTE)["dark"]["accentHi"],
         "muted": "#99a0b2",
         "white": "#ffffff",
@@ -1914,7 +1914,7 @@ def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, q
         state = shell.mini.property("pin")
         at = pin.mapToScene(QPointF(0, 0))
         seen = inked(window.grabWindow(), (at.x(), at.y(), pin.width(), pin.height()))
-        want = colours["white" if over else "muted" if state == "off" else "accentHi"]
+        want = colors["white" if over else "muted" if state == "off" else "accentHi"]
         assert near(seen, want), (name, state, seen.name(), want)
         shell.mini.cyclePin()
 
@@ -1923,7 +1923,7 @@ def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, q
 @pytest.mark.parametrize("name", ["cover", "card"])
 def test_what_is_drawn_over_a_cover_is_white_in_the_light_theme_too(shell, qtbot, name):
     """#148, M01, M04: over a cover, on its dark pill or gradient, the pin, ×, Cover's title, its
-    line and its controls are white in either theme; the light theme's text colour, near black,
+    line and its controls are white in either theme; the light theme's text color, near black,
     was drawn there and couldn't be seen."""
     shell.prefs.setTheme("light")
     shell.player.go({"queue": "Glass Harbor", "at": 1})  # its cover, a blue one, under them

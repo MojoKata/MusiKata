@@ -76,7 +76,7 @@ MINUTE = 60_000  # ms
 class Clock:
     """A computer's clocks: `advance` moves both; `sleep` only the UTC one (a monotonic clock that
     stops while the computer sleeps, as on Linux and macOS); `stall` only the monotonic one (one
-    that runs on, as Windows' can); `set_back` the UTC one alone, backwards."""
+    that runs on, as Windows' can); `set_back` the UTC one alone, backward."""
 
     def __init__(self):
         self.mono = 1000.0

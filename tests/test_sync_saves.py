@@ -2,7 +2,7 @@
 tags.batch, history.Recording; A8.10, A8.12, R20.13): each site's own writer run by a real batch
 over real files in a root, its Recording given a journal, as a table of sites and the kinds each
 makes. Each save is exactly the entries of the kinds it wrote, holding only what it wrote, after
-its history entry; and the record is brought up with it, so a scan of the folder afterwards
+its history entry; and the record is brought up with it, so a scan of the folder afterward
 finds nothing to log again.
 
 Why: a save that isn't logged never reaches the other copies, and one a scan logs a second time

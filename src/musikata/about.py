@@ -1,14 +1,14 @@
 """About MusiKata and Quit MusiKata, the last items of the ⋮ menu (R6.6).
 
 About MusiKata is a dialog over the window (X05-about): the app's icon and name, its version
-(`__version__`), its licence (LICENSE's: the GPL, version 3 or later), the project's page, the
+(`__version__`), its license (LICENSE's: the GPL, version 3 or later), the project's page, the
 release key's fingerprint once the key is made (read from the public key the build carries,
 `update.release_key`; nothing is shown without it), and the third-party notices. The notices are
 the file each build carries, made by scripts/third_party_notices.py from what the build installed
 (A6.6): THIRD-PARTY-NOTICES.txt in the AppImage's usr/share/licenses/musikata, beside musikata.exe
 on Windows, and in the macOS bundle beside the packages (`notices_file`). About opens it in the
 system's viewer for text files rather than showing it: it runs to thousands of lines, every
-licence of every package, which a viewer can search and the dialog would read on the GUI thread
+license of every package, which a viewer can search and the dialog would read on the GUI thread
 to show. Run from source, there is no such file, and its button says so.
 
 Quit MusiKata (Ctrl+Q, ⌘Q on macOS) quits as closing the window does, in either of its modes (the
@@ -36,8 +36,8 @@ from . import windows
 
 log = logging.getLogger(__name__)
 
-# LICENSE's licence, as pyproject.toml's `license` (GPL-3.0-or-later) names it
-LICENCE = "GNU General Public License, version 3 or later"
+# LICENSE's license, as pyproject.toml's `license` (GPL-3.0-or-later) names it
+LICENSE = "GNU General Public License, version 3 or later"
 NOTICES = "THIRD-PARTY-NOTICES.txt"
 # the notices' button's tooltip where there are none to open
 NO_NOTICES = "Only a build carries them; run from source, there are none to open"
@@ -62,11 +62,11 @@ def notices_file(packages: str, exists: Callable[[str], bool] = os.path.isfile) 
 
 @dataclass(frozen=True)
 class Facts:
-    """What About MusiKata shows: the version, the licence, the project's page (its address), the
+    """What About MusiKata shows: the version, the license, the project's page (its address), the
     release key's fingerprint ("" before the key is made), and the notices' file ("" without)."""
 
     version: str
-    licence: str
+    license: str
     page: str
     fingerprint: str
     notices: str
@@ -83,7 +83,7 @@ def facts_of(packages: str | None = None) -> Facts:
             fingerprint = update.fingerprint(key)
         except ValueError as e:
             log.warning("the release key this build carries can't be read: %s", e)
-    return Facts(__version__, LICENCE, MUSIKATA_REPO, fingerprint, notices_file(packages))
+    return Facts(__version__, LICENSE, MUSIKATA_REPO, fingerprint, notices_file(packages))
 
 
 def shown_address(url: str) -> str:
@@ -157,7 +157,7 @@ class About(QObject):
 
     opened = QtProperty(bool, lambda self: self._open, notify=changed)
     version = QtProperty(str, lambda self: f"Version {self._facts.version}", constant=True)
-    licence = QtProperty(str, lambda self: self._facts.licence, constant=True)
+    license = QtProperty(str, lambda self: self._facts.license, constant=True)
     page = QtProperty(str, lambda self: shown_address(self._facts.page), constant=True)
     fingerprint = QtProperty(str, lambda self: self._facts.fingerprint, constant=True)
     # the notices' button: "" when it opens them, else why it can't (Btn.qml's `later`)

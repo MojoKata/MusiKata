@@ -91,7 +91,7 @@ UNLIKE_LATIN1 = frozenset("łążŁĄŻťŤŹľĽşŞ")
 def phrases(codec, n=40, seed=7):
     """`n` phrases of one to four words of `codec`'s languages, as titles are: the first word one
     that holds a letter Latin-1 hasn't (Central European's: one it reads as no letter),
-    capitalised now and then."""
+    capitalized now and then."""
     rng = random.Random(seed)
     words = WORDS[codec]
     if codec == "cp1250":

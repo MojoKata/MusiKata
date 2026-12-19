@@ -806,7 +806,7 @@ def test_a_save_that_stops_partway_keeps_its_entry_and_undo_passes_by_what_it_ne
 
 
 def test_a_save_that_writes_no_file_leaves_no_entry(library):
-    """A3.5: the first file fails and the save stops there (cancelled), or every file fails: the
+    """A3.5: the first file fails and the save stops there (canceled), or every file fails: the
     entry written ahead is taken out again, so Change history never lists a save that didn't
     happen."""
     root, i, clock, paths = library
@@ -820,7 +820,7 @@ def test_a_save_that_writes_no_file_leaves_no_entry(library):
     batch = Batch([Job(p, {"album": "X"}) for p in paths], stop,
                   record=Recording(root, lambda: ME, clock))  # fmt: skip
     out = batch.run()
-    assert out.entry is None and out.cancelled and len(out.left) == 2
+    assert out.entry is None and out.canceled and len(out.left) == 2
     assert history.names(folder) == []
 
     def fail(job):
@@ -832,20 +832,20 @@ def test_a_save_that_writes_no_file_leaves_no_entry(library):
     assert all(read(p).album is None for p in paths)
 
 
-def test_a_save_cancelled_before_its_entry_is_kept_writes_nothing(library):
+def test_a_save_canceled_before_its_entry_is_kept_writes_nothing(library):
     """R4.7: Cancel while the files are read ahead (A3.5): no entry, no file, every file left."""
     root, i, clock, paths = library
     batch = None
 
-    class Cancelling(Recording):
+    class Canceling(Recording):
         def ahead(self, job):
             super().ahead(job)
             batch.cancel()
 
     batch = Batch([Job(p, {"album": "X"}) for p in paths], lambda job: pytest.fail("written"),
-                  record=Cancelling(root, lambda: ME, clock))  # fmt: skip
+                  record=Canceling(root, lambda: ME, clock))  # fmt: skip
     out = batch.run()
-    assert out.cancelled and out.left == [Job(p, {"album": "X"}) for p in paths]
+    assert out.canceled and out.left == [Job(p, {"album": "X"}) for p in paths]
     assert out.entry is None and out.failed == [] and out.saved == []
     assert history.names(history.folder_of(root)) == []
 

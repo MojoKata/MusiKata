@@ -22,7 +22,7 @@ A7.2. **Politeness.**
   time) is given up on at once, never waited out; GitHub, asked only by the update check (R1.9), is
   asked one request at a time.
 - Lookups of many albums (R16.4.1) run one album after another, never in parallel, and stop at
-  once when cancelled.
+  once when canceled.
 
 A7.3. **Fingerprints** (R16.6, [#6](https://github.com/MojoKata/MusiKata/issues/6)) are made by
 Chromaprint's `fpcalc`, the command-line tool from Chromaprint's own releases (LGPL-2.1, FFmpeg

@@ -1,10 +1,10 @@
 """The 3D analyzer's landscape (src/musikata_core/analysis/landscape.py; R11.3, R11.3.1, A5.3): the
 slices kept and receding as the landscape's time goes on, their places and sizes at each depth,
-the order they are drawn in, their colours from cyan to violet, the triangle strip of them all, the
+the order they are drawn in, their colors from cyan to violet, the triangle strip of them all, the
 octave labels' places, and what a frame costs.
 
 Why: the landscape is what R11.3 promises the user sees; a slice out of its depth, drawn in the
-wrong order, or in the front's colour at the back shows a landscape that isn't the music's, and a
+wrong order, or in the front's color at the back shows a landscape that isn't the music's, and a
 frame that takes most of 16 ms leaves nothing for the rest of the app (A5.2, A5.3)."""
 
 import math
@@ -87,13 +87,13 @@ def test_the_front_slice_spans_the_width_on_the_bottom_a_full_band_amplitude_tal
     assert (places.lefts[0], places.rights[0]) == (0.0, W)
 
 
-def test_depth_shrinks_a_slice_towards_the_vanishing_point_and_lifts_it_to_the_horizon():
+def test_depth_shrinks_a_slice_toward_the_vanishing_point_and_lifts_it_to_the_horizon():
     depths = np.array([0.0, 0.5, 1.0], np.float32)
     places = landscape.project(np.ones((3, 5), np.float32), depths, W, H)
     widths = places.rights - places.lefts
     shares = 1 - (1 - landscape.BACK_SCALE) * depths
     assert widths.tolist() == pytest.approx((W * shares).tolist())
-    assert ((places.lefts + places.rights) / 2).tolist() == pytest.approx([W / 2] * 3)  # centred
+    assert ((places.lefts + places.rights) / 2).tolist() == pytest.approx([W / 2] * 3)  # centered
     assert places.feet[0] == H and places.feet[2] == pytest.approx(landscape.HORIZON * H)
     middle = H - (H - landscape.HORIZON * H) * 0.5**landscape.RISE
     assert places.feet[1] == pytest.approx(middle)
@@ -123,26 +123,26 @@ def test_the_octaves_along_the_front_run_from_32_hz_at_the_left_to_16_khz_at_the
     assert ats[3] == pytest.approx(math.log(2000 / 32) / math.log(16000 / 32))  # by octaves
 
 
-# ---------- colours ----------
+# ---------- colors ----------
 
 
-def test_the_colour_steps_from_cyan_at_the_front_to_violet_at_the_back_darkened_with_depth():
+def test_the_color_steps_from_cyan_at_the_front_to_violet_at_the_back_darkened_with_depth():
     depths = np.linspace(0.0, 1.0, 5, dtype=np.float32)
-    line, fill = landscape.colours(depths)
+    line, fill = landscape.colors(depths)
     assert line[0].tolist() == [*landscape.CYAN, 255]
     back = np.array(landscape.VIOLET) + (np.array(landscape.BACKGROUND) - landscape.VIOLET) * 0.35
     assert line[-1, :3].tolist() == pytest.approx(back.tolist(), abs=1)
     assert np.all(np.diff(line[:, 1].astype(int)) < 0)  # green falls: less cyan, step by step
     assert np.all(line[:, 3] == 255) and np.all(fill[:, 3] == 255)  # opaque: a fill hides
-    # the fill: the background with a little of the slice's colour, less at the back
+    # the fill: the background with a little of the slice's color, less at the back
     ground = np.array(landscape.BACKGROUND)
     gaps = np.abs(fill[:, :3].astype(int) - ground).sum(axis=1)
     assert np.all(np.diff(gaps) <= 0) and gaps[0] > gaps[-1] > 0
     assert np.all(fill[:, :3].sum(axis=1) < line[:, :3].sum(axis=1))  # darker than its line
 
 
-def test_the_colours_given_are_the_ones_stepped_between():
-    line, fill = landscape.colours(np.array([0.0, 1.0]), (255, 0, 0), (0, 0, 255), (0, 0, 0))
+def test_the_colors_given_are_the_ones_stepped_between():
+    line, fill = landscape.colors(np.array([0.0, 1.0]), (255, 0, 0), (0, 0, 255), (0, 0, 0))
     assert line[0].tolist() == [255, 0, 0, 255]
     assert line[1].tolist() == [0, 0, round(255 * 0.65), 255]
     assert fill[0].tolist() == [round(255 * landscape.FILL_FRONT), 0, 0, 255]
@@ -160,7 +160,7 @@ def test_each_slice_is_its_fill_from_its_foot_then_its_line_joined_by_repeated_v
     levels = np.array([[0.0, 1.0, 0.0], [0.5, 0.5, 0.5]], np.float32)
     depths = np.array([1.0, 0.0], np.float32)
     places = landscape.project(levels, depths, W, H)
-    line, fill = landscape.colours(depths)
+    line, fill = landscape.colors(depths)
     widths = np.array([2.0, 4.0], np.float32)
     xy, rgba = landscape.strip(places, widths, line, fill)
     per = landscape.vertices_per_slice(3)
@@ -177,7 +177,7 @@ def test_each_slice_is_its_fill_from_its_foot_then_its_line_joined_by_repeated_v
     assert np.abs(sides[0::2, 1] - sides[1::2, 1]).tolist() == pytest.approx([4.0] * 3)
     assert sides[0::2, 0].tolist() == pytest.approx(places.points[1, :, 0].tolist())
     assert front[8].tolist() == front[9].tolist() and front[15].tolist() == front[14].tolist()
-    # colours: each part in its own, the back slice first
+    # colors: each part in its own, the back slice first
     assert (
         rgba[:8].tolist() == [fill[0].tolist()] * 8
         and rgba[8:16].tolist() == [line[0].tolist()] * 8
@@ -189,17 +189,17 @@ def test_each_slice_is_its_fill_from_its_foot_then_its_line_joined_by_repeated_v
 def test_a_line_keeps_its_width_across_a_slope():
     levels = np.array([[0.0, 1.0]], np.float32)  # one steep segment
     places = landscape.project(levels, np.zeros(1, np.float32), 10.0, 100.0)
-    xy, _ = landscape.strip(places, np.array([2.0], np.float32), *landscape.colours(np.zeros(1)))
+    xy, _ = landscape.strip(places, np.array([2.0], np.float32), *landscape.colors(np.zeros(1)))
     sides = xy[7:11]
     assert np.hypot(*(sides[0] - sides[1])) == pytest.approx(2.0, rel=1e-4)
 
 
 def test_no_slices_or_a_slice_of_one_band_make_a_strip_or_none():
     empty = landscape.project(np.zeros((0, 4), np.float32), np.zeros(0, np.float32), W, H)
-    xy, rgba = landscape.strip(empty, np.zeros(0, np.float32), *landscape.colours(np.zeros(0)))
+    xy, rgba = landscape.strip(empty, np.zeros(0, np.float32), *landscape.colors(np.zeros(0)))
     assert xy.shape == (0, 2) and rgba.shape == (0, 4)
     one = landscape.project(np.ones((1, 1), np.float32), np.zeros(1, np.float32), W, H)
-    xy, _ = landscape.strip(one, np.ones(1, np.float32), *landscape.colours(np.zeros(1)))
+    xy, _ = landscape.strip(one, np.ones(1, np.float32), *landscape.colors(np.zeros(1)))
     assert len(xy) == landscape.vertices_per_slice(1) and np.isfinite(xy).all()
 
 
@@ -210,7 +210,7 @@ def test_no_slices_or_a_slice_of_one_band_make_a_strip_or_none():
 @pytest.mark.slow
 def test_a_frame_of_128_bands_over_6_seconds_leaves_most_of_a_16_ms_frame():
     """The arithmetic of a frame at the most bands and the longest speed, measured: the spectrum
-    of 4,096 stereo samples, the landscape moved on, every slice projected, coloured and made a
+    of 4,096 stereo samples, the landscape moved on, every slice projected, colored and made a
     strip. The best of three runs of 30 frames; it takes about half a millisecond, and must stay
     under 4 ms, a quarter of a frame at 60 a second."""
     rate = 48_000
@@ -230,7 +230,7 @@ def test_a_frame_of_128_bands_over_6_seconds_leaves_most_of_a_16_ms_frame():
             land.advance(s.frame(block, 1 / 60), 1 / 60)
             levels, depths = land.slices()
             places = landscape.project(levels, depths, 1800.0, 760.0)
-            line, fill = landscape.colours(depths)
+            line, fill = landscape.colors(depths)
             landscape.strip(places, landscape.line_widths(depths), line, fill)
         return (time.process_time() - start) / n
 

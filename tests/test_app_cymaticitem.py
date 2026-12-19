@@ -44,7 +44,7 @@ def test_painted_the_glow_and_the_grains_are_drawn_where_they_lie():
     plate = held()
     image = cymaticitem.painted(plate, STOPS, (320, 200), 1.0)
     assert (image.width(), image.height()) == (320, 200)
-    assert image.pixelColor(160, 100).alpha() > 0  # the glow at the centre
+    assert image.pixelColor(160, 100).alpha() > 0  # the glow at the center
     where, points = plate.place, plate.sand.points
     lit = 0
     for x, y in points[:200]:
@@ -125,10 +125,10 @@ def test_its_figure_follows_its_windows_shorter_side_and_its_sand_the_windows_ar
     item.setProperty("sand", "gravel")  # not a sand: kept as it was
     assert item.property("sand") == "fine"
     assert len(item._plate.sand) == cymatic.grain_count(800, 601, "fine")
-    item.setProperty("colours", [QColor("red"), QColor("blue")])
-    assert [QColor(c).name() for c in item.property("colours")] == ["#ff0000", "#0000ff"]
-    item.setProperty("colours", [])  # none: the gradient's own
-    assert [QColor(c).name() for c in item.property("colours")] == [c.name() for c in STOPS]
+    item.setProperty("colors", [QColor("red"), QColor("blue")])
+    assert [QColor(c).name() for c in item.property("colors")] == ["#ff0000", "#0000ff"]
+    item.setProperty("colors", [])  # none: the gradient's own
+    assert [QColor(c).name() for c in item.property("colors")] == [c.name() for c in STOPS]
 
 
 def test_the_mini_players_disc_fills_its_square_with_2000_grains(view, qtbot):

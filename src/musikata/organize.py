@@ -162,7 +162,7 @@ def done_text(outcome: Outcome[Any], followed: Followed, adding: bool = False,
     didn't with why, the playlists updated, and what didn't follow."""
     done, failed = len(outcome.saved), len(outcome.failed)
     verb = ("Copied" if way == COPY else "Moved") if adding else "Moved"
-    if outcome.cancelled:
+    if outcome.canceled:
         whole = done + failed + len(outcome.left)
         text = f"{verb} {done:,} of {plural(whole, 'file')}: canceled before the rest"
     elif failed:

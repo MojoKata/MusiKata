@@ -114,7 +114,7 @@ def test_the_dialogs_values_make_the_rule_and_say_why_when_they_dont():
 def test_a_rule_opened_in_the_dialog_saves_back_the_same_rule_its_unknown_fields_kept():
     for rule in (Rule(rating=4, order="rating"),
                  Rule(genre="Jazz", artist=LD, years=(None, 1999), added=7, plays=3, limit=20,
-                      order="added", extra=(("colour", '"blue"'),)),
+                      order="added", extra=(("color", '"blue"'),)),
                  Rule(years=(1990, None))):  # fmt: skip
         assert rule_of(form_of(rule)) == (rule, "")
     assert form_of(None) == Form(value=dict(smart_app.DEFAULTS), limit="50")

@@ -1141,12 +1141,12 @@ def test_permanent_delete_is_reached_only_from_reviews_clean_up():
     assert sorted(callers) == [os.path.join("musikata", "duplicates.py")]
 
 
-def luminance(colour):
+def luminance(color):
     def channel(c):
         c /= 255
         return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
-    r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
+    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
     return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 
 

@@ -37,8 +37,8 @@ def png(size: int) -> bytes:
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(size / TILE, size / TILE)
     gradient = QLinearGradient(QPointF(0, 0), QPointF(TILE, 0))
-    for at, colour in STOPS:
-        gradient.setColorAt(at, QColor(colour))
+    for at, color in STOPS:
+        gradient.setColorAt(at, QColor(color))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(gradient)
     p.drawRoundedRect(QRectF(0, 0, TILE, TILE), RADIUS, RADIUS)

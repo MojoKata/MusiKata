@@ -155,7 +155,7 @@ class State:
     notice: Notice | None = None  # why this copy is out (S11), until closed
     index: str = ""  # the key of the music folder's index (A2.9): another once it took an id
     folder: replica.Shown | None = None  # the folder's side of sync, once it is in its cluster
-    colours: tuple[tuple[str, str], ...] = ()  # each member's colour set, by computer (A8.19)
+    colors: tuple[tuple[str, str], ...] = ()  # each member's color set, by computer (A8.19)
     claimed_by: str = ""  # another sharer syncs this folder (A8.18): "Synced by Studio-PC"
     copies: tuple[tuple[str, str], ...] = ()  # each member's state (`replica.copy_state`)
     doing: str = ""  # the folder's state (`replica.folder_state`), "" until it syncs
@@ -197,7 +197,7 @@ class Shown:
 @dataclass(frozen=True)
 class Member:
     """A line of the list of copies (R20.12): the computer's id and name, its order (its default
-    colour's place, A8.19), whether it is this computer, and its key's fingerprint (what Pair on
+    color's place, A8.19), whether it is this computer, and its key's fingerprint (what Pair on
     its line is given, S08)."""
 
     computer: str
@@ -441,7 +441,7 @@ def facts_of(
 
 
 def members_of(records: clusters.Records | None, computer: str) -> tuple[Member, ...]:
-    """The list of copies (R20.12), by order (the default colours' order, A8.19)."""
+    """The list of copies (R20.12), by order (the default colors' order, A8.19)."""
     if records is None:
         return ()
     found = sorted(records.work_out().members, key=lambda m: (m.order, m.computer))
@@ -1117,12 +1117,12 @@ class Engine:
         """Pair pressed on a line of Find computers (its key's fingerprint, `Found.key`), or Pair
         again on a refusal's line (its key, `again`: found among the computers heard by its key,
         else the host it called from on this computer's port, R20.12). The panel follows it in
-        `State.pairing`; one open before is cancelled."""
+        `State.pairing`; one open before is canceled."""
         self._later(lambda: self._spawn(self._pair(key, again), "pairing"))
 
     def answer(self, choice: str, serial: int | None = None) -> None:
         """The panel's or the request's buttons: PAIR (the words compared), CANCEL, or CLOSE (Done
-        or Close: the pairing cancelled if not over, and let go of), for the pairing shown as
+        or Close: the pairing canceled if not over, and let go of), for the pairing shown as
         `serial` (`Shown.serial`): a press for one no longer shown (a request cut, another in its
         place) does nothing. None: whichever is shown, the panel first (tests)."""
         self._later(lambda: self._answer(choice, serial))
@@ -1583,10 +1583,10 @@ class Engine:
 
     def _ran(self, job: replica.Batch, done: replica.Done) -> None:
         self._call(lambda r: r.ran(job, done))
-        self._colours()
+        self._colors()
 
-    def _colours(self) -> None:
-        """The members' colours the batches wrote (record.json's values), kept with the cluster
+    def _colors(self) -> None:
+        """The members' colors the batches wrote (record.json's values), kept with the cluster
         in cluster.json (A8.19), each member's by its key."""
         r, records = self.replica, self.records
         if r is None or records is None:
@@ -1594,7 +1594,7 @@ class Engine:
         view = records.work_out()
         wanted = dict(self._kept.member_unknown)
         for (scope, key), value in replica.written_values(r.record).items():
-            m = view.member(key) if scope == merge.COLOUR else None
+            m = view.member(key) if scope == merge.COLOR else None
             if m is not None and wanted.get(m.fingerprint, {}).get("colour") != value:
                 wanted[m.fingerprint] = {**wanted.get(m.fingerprint, {}), "colour": value}
         if wanted != dict(self._kept.member_unknown):
@@ -1602,7 +1602,7 @@ class Engine:
             self._save()
             self._changed()
 
-    def _colour_of(self) -> tuple[tuple[str, str], ...]:
+    def _color_of(self) -> tuple[tuple[str, str], ...]:
         if self.records is None:
             return ()
         view = self.records.work_out()
@@ -2126,7 +2126,7 @@ class Engine:
             *shown,
             self._root.index() if self._root is not None else "",
             folder_shown,
-            self._colour_of(),
+            self._color_of(),
             self._claimed_by,
             *states_of(folder_shown, snapshot, self._claimed_by, self.config.paused),
         )

@@ -11,7 +11,7 @@ import "."
 // the rest of the window (R6.4, Main.qml). Its top row's empty space is the window's title bar
 // (WindowDrag); on macOS the way back leaves room for the system's buttons (`bar.systemLeft`).
 // Esc or ‹ Library closes it (R11.4.4), as the bar's Now Playing button does. Its background
-// is tinted with the cover's colour (R6.2.2).
+// is tinted with the cover's color (R6.2.2).
 //
 // With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing
 // · Track 4 of 10", the title, artist, album, year and genre, the rating (set by its stars, R10.2),
@@ -27,7 +27,7 @@ import "."
 // With 3D analyzer (R11.4.2, N02-now-playing-3d-analyzer): the analyzer fills the view (Analyzer,
 // analyzeritem.py), its octaves along the front; the song's card in the top-left corner, and the
 // gear in the top-right that sets its bands and speed (R11.3.1). Its background is N02's, not the
-// cover's colour: each slice's fill must be the colour behind it to hide the slices behind. With a
+// cover's color: each slice's fill must be the color behind it to hide the slices behind. With a
 // radial analyzer (R11.5, N13-now-playing-radial-wave to N16) the same, the spectrum round a ring
 // in the middle of the view (Radial, radialitem.py) in the analyzer's place, its gear saying and
 // setting only the bands (R11.5.3); with Cymatic (R11.6, N18-now-playing-cymatic) the sand on its
@@ -47,7 +47,7 @@ Rectangle {
     id: np
     required property var now          // nowplayingview.NowPlayingView
     required property var player
-    property var tints: null           // the cover's colour (R6.2.2)
+    property var tints: null           // the cover's color (R6.2.2)
     property var waveforms: null       // the song's waveform (R11.1.1)
     property var ratings: null         // a star clicked rates the song (R10.2)
     property var playlists: null       // the queue's Save as playlist… (R8.3)
@@ -92,7 +92,7 @@ Rectangle {
 
     PointerStop { }  // what the pointer does on it stays in it, off the view behind (#163)
 
-    // the cover's colour, from behind the cover outwards (R6.2.2)
+    // the cover's color, from behind the cover outwards (R6.2.2)
     Shape {
         id: backdrop
         objectName: "nowPlayingTint"
@@ -155,7 +155,7 @@ Rectangle {
             player: np.player
             playing: np.player.playing
             bands: np.now.analyzerBands
-            colours: [Theme.cyan, Theme.accent, Theme.pink]
+            colors: [Theme.cyan, Theme.accent, Theme.pink]
             Accessible.role: Accessible.Animation
             Accessible.name: np.now.modeName
         }
@@ -169,7 +169,7 @@ Rectangle {
             player: np.player
             playing: np.player.playing
             bands: np.now.analyzerBands
-            colours: [Theme.cyan, Theme.accent, Theme.pink]
+            colors: [Theme.cyan, Theme.accent, Theme.pink]
             Accessible.role: Accessible.Animation
             Accessible.name: np.now.modeName
         }

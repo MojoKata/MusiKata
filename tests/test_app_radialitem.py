@@ -128,10 +128,10 @@ def test_its_ring_is_a_fifth_of_its_windows_shorter_side_and_follows_it(view, qt
     item.setProperty("edge", 4.0)
     lay = item._parts.lay
     assert lay.start + lay.stub + lay.reach == pytest.approx(180.0 - 4.0)
-    item.setProperty("colours", [QColor("red"), QColor("blue")])
-    assert [QColor(c).name() for c in item.property("colours")] == ["#ff0000", "#0000ff"]
-    item.setProperty("colours", [])  # none: the gradient's own
-    assert [QColor(c).name() for c in item.property("colours")] == [c.name() for c in STOPS]
+    item.setProperty("colors", [QColor("red"), QColor("blue")])
+    assert [QColor(c).name() for c in item.property("colors")] == ["#ff0000", "#0000ff"]
+    item.setProperty("colors", [])  # none: the gradient's own
+    assert [QColor(c).name() for c in item.property("colors")] == [c.name() for c in STOPS]
 
 
 @pytest.mark.slow

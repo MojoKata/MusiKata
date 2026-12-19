@@ -4,8 +4,8 @@ seconds as a perspective landscape (musikata_core.analysis.landscape), fed by th
 band count and speed.
 
 It builds its geometry for the scene graph (`updatePaintNode`) rather than painting: one geometry
-node, a triangle strip of every slice, back to front, each its fill in the background colour under
-its line in its colour, the colours per vertex (`QSGVertexColorMaterial`, whose blending draws the
+node, a triangle strip of every slice, back to front, each its fill in the background color under
+its line in its color, the colors per vertex (`QSGVertexColorMaterial`, whose blending draws the
 strip in order, so a nearer slice hides the ones behind it). One node, as the waveform's
 (waveitem.py): a node made in Python and added under another stays Python's to delete. Qt Quick's
 software renderer (offscreen, and where there is no GPU) draws no custom geometry, so there the same
@@ -124,8 +124,8 @@ def labels() -> list[dict[str, Any]]:
     return [{"at": at, "text": text} for at, text in landscape.octave_places()]
 
 
-def rgb(colour: QColor) -> landscape.Rgb:
-    return colour.red(), colour.green(), colour.blue()
+def rgb(color: QColor) -> landscape.Rgb:
+    return color.red(), color.green(), color.blue()
 
 
 def vertices(
@@ -135,9 +135,9 @@ def vertices(
     back: QColor,
     background: QColor,
 ) -> NDArray[np.void]:
-    """The slices at `places` as the geometry node's vertices (VERTEX rows), coloured from
-    `front` to `back` over `background` (landscape.colours)."""
-    line, fill_ = landscape.colours(depths, rgb(front), rgb(back), rgb(background))
+    """The slices at `places` as the geometry node's vertices (VERTEX rows), colored from
+    `front` to `back` over `background` (landscape.colors)."""
+    line, fill_ = landscape.colors(depths, rgb(front), rgb(back), rgb(background))
     xy, rgba = landscape.strip(places, landscape.line_widths(depths), line, fill_)
     out = np.zeros(len(xy), VERTEX)
     out["x"], out["y"] = xy[:, 0], xy[:, 1]
@@ -156,12 +156,12 @@ def painted(
 ) -> QImage:
     """The slices at `places` painted into an image of `size` (in the item's pixels) at the
     display's pixel `ratio`, for Qt Quick's software renderer: each slice's fill then its line,
-    back to front, in the colours of `vertices`."""
+    back to front, in the colors of `vertices`."""
     width, height = (max(1, math.ceil(v * ratio)) for v in size)
     image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(ratio)
     image.fill(Qt.GlobalColor.transparent)
-    line, fill_ = landscape.colours(depths, rgb(front), rgb(back), rgb(background))
+    line, fill_ = landscape.colors(depths, rgb(front), rgb(back), rgb(background))
     widths = landscape.line_widths(depths)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -199,15 +199,15 @@ def generated(bands: int, seconds: float) -> landscape.Landscape:
     return made
 
 
-def _colour(name: str, notify: Signal) -> Any:
-    """A colour property of the item, by its name; a change recolours the landscape."""
+def _color(name: str, notify: Signal) -> Any:
+    """A color property of the item, by its name; a change recolors the landscape."""
 
     def get(self: Analyzer) -> QColor:
-        return self._colours[name]
+        return self._colors[name]
 
-    def set_(self: Analyzer, colour: QColor) -> None:
-        if QColor(colour) != self._colours[name]:
-            self._colours[name] = QColor(colour)
+    def set_(self: Analyzer, color: QColor) -> None:
+        if QColor(color) != self._colors[name]:
+            self._colors[name] = QColor(color)
             self.lookChanged.emit()
             self._reshape()
 
@@ -400,7 +400,7 @@ class Analyzer(Paced):
         super().__init__(parent)
         self._seconds = landscape.SECONDS
         self._landscape = landscape.Landscape(self._bands, self._seconds)
-        self._colours = {
+        self._colors = {
             "front": QColor("#22d3ee"),
             "back": QColor("#a78bfa"),
             "background": QColor("#0e0d18"),
@@ -430,9 +430,9 @@ class Analyzer(Paced):
         return float(landscape.feet(np.ones(1, np.float32), self.height())[0])
 
     seconds = QtProperty(float, _get_seconds, _set_seconds, notify=secondsChanged)
-    front = _colour("front", lookChanged)
-    back = _colour("back", lookChanged)
-    background = _colour("background", lookChanged)
+    front = _color("front", lookChanged)
+    back = _color("back", lookChanged)
+    background = _color("background", lookChanged)
     labels = QtProperty(list, lambda self: labels(), constant=True)
     horizon = QtProperty(float, _get_horizon, notify=horizonChanged)
 
@@ -459,7 +459,7 @@ class Analyzer(Paced):
         """The landscape's slices placed at the item's size, and their vertices."""
         levels, self._depths = self._landscape.slices()
         self._places = landscape.project(levels, self._depths, self.width(), self.height())
-        c = self._colours
+        c = self._colors
         self._vertices = vertices(self._places, self._depths, c["front"], c["back"],
                                   c["background"])  # fmt: skip
         self.update()
@@ -476,7 +476,7 @@ class Analyzer(Paced):
         return self._geometry_node(old)
 
     def _geometry_node(self, old: QSGNode | None) -> QSGNode:
-        """One geometry node: the slices' triangle strip, coloured per vertex."""
+        """One geometry node: the slices' triangle strip, colored per vertex."""
         node = old if isinstance(old, QSGGeometryNode) else None
         if node is None:
             node = QSGGeometryNode()
@@ -493,7 +493,7 @@ class Analyzer(Paced):
         """The software renderer's: one image node (`waveitem.image_node`) showing the slices
         painted (`painted`)."""
         size = (max(1, math.ceil(self.width())), max(1, math.ceil(self.height())))
-        c = self._colours
+        c = self._colors
         image = painted(self._places, self._depths, c["front"], c["back"], c["background"],
                         size, ratio_of(window))  # fmt: skip
         return image_node(old, window, image, size)

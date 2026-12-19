@@ -5,8 +5,8 @@ analyzer's ring, R11.3.2's frame rate, and stopping when hidden, minimized or pa
 kept).
 
 Now Playing's plate has no rim: the figure is 3/8 of its window's shorter side in radius, in the
-interface's pixels, so at any Text size it is the same share of the window (R18.3), centred in
-the item, which fills the view; the sand lives in a box the window's size round that centre, as
+interface's pixels, so at any Text size it is the same share of the window (R18.3), centered in
+the item, which fills the view; the sand lives in a box the window's size round that center, as
 many grains as the window's area asks at the `sand` chosen (Fine, Medium or Coarse, R11.6.3), so
 as the view grows into the room of the bar slid away (R11.4.2) it grows over sand already there.
 The item clips what it draws to itself. With `disc`, the mini player's Radial cymatic (R15.3), the
@@ -17,7 +17,7 @@ again (`cymatic.Plate.set_cycle`). Now Playing's and the mini player's are bound
 setting (NowPlayingView's `cycle` and `cycleSeconds`), each its own plate and count.
 
 It builds its geometry for the scene graph as the radial analyzers do (radialitem.py): one geometry
-node of triangles coloured per vertex (A5.3), the plate's glow then each grain a square, the
+node of triangles colored per vertex (A5.3), the plate's glow then each grain a square, the
 vertices made by the core in the node's own layout and copied in at once. Qt Quick's software
 renderer draws no custom geometry, so there the glow is painted with `QPainter` and the grains put
 into the image's pixels by the core (`cymatic.splat`), shown by one image node made at the first
@@ -54,9 +54,9 @@ from .waveitem import attributes, fill, image_node
 
 
 def _with_alpha(rgb: Sequence[int], alpha: float) -> QColor:
-    colour = QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]))
-    colour.setAlphaF(min(1.0, max(0.0, alpha)))
-    return colour
+    color = QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]))
+    color.setAlphaF(min(1.0, max(0.0, alpha)))
+    return color
 
 
 def painted(plate: cymatic.Plate, stops: list[QColor], size: tuple[int, int],
@@ -73,27 +73,27 @@ def painted(plate: cymatic.Plate, stops: list[QColor], size: tuple[int, int],
         return image
     rgb = rgb_of(stops)
     cyan, middle = (
-        c[:3].tolist() for c in radial.colours(np.array([0.0, 0.5], np.float32), 1.0, rgb)
+        c[:3].tolist() for c in radial.colors(np.array([0.0, 0.5], np.float32), 1.0, rgb)
     )
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    centre = QPointF(where.cx, where.cy)
+    center = QPointF(where.cx, where.cy)
     if where.box is not None:
         reach = max(1e-3, cymatic.GLOW_REACH * size[1])
-        glow = QRadialGradient(centre, reach)
+        glow = QRadialGradient(center, reach)
         glow.setColorAt(0.0, _with_alpha(middle, cymatic.GLOW))
         glow.setColorAt(1.0, _with_alpha(middle, 0.0))
         painter.setPen(Qt.PenStyle.NoPen)
     else:
         reach = where.unit
-        glow = QRadialGradient(centre, reach)
+        glow = QRadialGradient(center, reach)
         inner, mid, rim = cymatic.DISC_GLOW
         glow.setColorAt(0.0, _with_alpha(middle, inner))
         glow.setColorAt(cymatic.DISC_GLOW_AT, _with_alpha(middle, mid))
         glow.setColorAt(1.0, _with_alpha(cyan, rim))
         painter.setPen(QPen(_with_alpha((255, 255, 255), cymatic.RIM_ALPHA), cymatic.RIM_WIDTH))
     painter.setBrush(QBrush(glow))
-    painter.drawEllipse(centre, reach, reach)
+    painter.drawEllipse(center, reach, reach)
     grains = cymatic.splat(plate, size, ratio, rgb)
     shown = QImage(grains.data, width, height, width * 4,
                    QImage.Format.Format_RGBA8888_Premultiplied)  # fmt: skip
@@ -106,13 +106,13 @@ def painted(plate: cymatic.Plate, stops: list[QColor], size: tuple[int, int],
 class Cymatic(Paced):
     """Cymatic as QML places it (`Cymatic` of `import MusiKata`): the sand (`Paced` feeding it what
     is heard) on a plate with no rim, or with `disc` the mini player's disc with its rim, its
-    grains at the `sand` chosen (fine, medium or coarse), in the gradient of `colours` (R6.2's
+    grains at the `sand` chosen (fine, medium or coarse), in the gradient of `colors` (R6.2's
     cyan, violet and pink). `figure` is the figure drawn, its pitch class (0 C to 11 B); with
     `cycle` the figures take turns, each `cycleSeconds` (R11.6.5)."""
 
     sandChanged = Signal()
     cycleChanged = Signal()  # cycle, cycleSeconds
-    lookChanged = Signal()  # disc, colours
+    lookChanged = Signal()  # disc, colors
     figureChanged = Signal()
 
     def __init__(self, parent: QQuickItem | None = None) -> None:
@@ -120,7 +120,7 @@ class Cymatic(Paced):
         self.setClip(True)
         self._disc = False
         self._sand = cymatic.SAND
-        self._colours = list(STOPS)
+        self._colors = list(STOPS)
         self._cycle = False
         self._every = cymatic.CYCLE
         self._plate = cymatic.Plate()
@@ -160,16 +160,16 @@ class Cymatic(Paced):
             self.lookChanged.emit()
             self._reshape()
 
-    def _set_colours(self, colours: list[object]) -> None:
-        found = [QColor(c) for c in colours or []] or list(STOPS)
-        if [c.rgba() for c in found] != [c.rgba() for c in self._colours]:
-            self._colours = found
+    def _set_colors(self, colors: list[object]) -> None:
+        found = [QColor(c) for c in colors or []] or list(STOPS)
+        if [c.rgba() for c in found] != [c.rgba() for c in self._colors]:
+            self._colors = found
             self.lookChanged.emit()
             self._reshape()
 
     sand = QtProperty(str, lambda self: self._sand, _set_sand, notify=sandChanged)
     disc = QtProperty(bool, lambda self: self._disc, _set_disc, notify=lookChanged)
-    colours = QtProperty(list, lambda self: self._colours, _set_colours, notify=lookChanged)
+    colors = QtProperty(list, lambda self: self._colors, _set_colors, notify=lookChanged)
     cycle = QtProperty(bool, lambda self: self._cycle, _set_cycle, notify=cycleChanged)
     cycleSeconds = QtProperty(float, lambda self: self._every, _set_every, notify=cycleChanged)
     figure = QtProperty(int, lambda self: self._plate.figure, notify=figureChanged)
@@ -238,7 +238,7 @@ class Cymatic(Paced):
             self._plate.set_place(where)
             if len(self._plate.sand) != had:
                 self.figureChanged.emit()
-        self._vertices = cymatic.vertices(self._plate, self.height(), rgb_of(self._colours))
+        self._vertices = cymatic.vertices(self._plate, self.height(), rgb_of(self._colors))
         self.update()
 
     # ---------- the scene graph's sync (the render thread, the GUI thread waiting) ----------
@@ -249,12 +249,12 @@ class Cymatic(Paced):
             return old if old is not None else QSGNode()
         if window.rendererInterface().graphicsApi() == QSGRendererInterface.GraphicsApi.Software:
             size = (max(1, math.ceil(self.width())), max(1, math.ceil(self.height())))
-            image = painted(self._plate, self._colours, size, ratio_of(window))
+            image = painted(self._plate, self._colors, size, ratio_of(window))
             return image_node(old, window, image, size)
         return self._geometry_node(old)
 
     def _geometry_node(self, old: QSGNode | None) -> QSGNode:
-        """One geometry node: the glow and the grains, coloured per vertex."""
+        """One geometry node: the glow and the grains, colored per vertex."""
         node = old if isinstance(old, QSGGeometryNode) else None
         if node is None:
             node = QSGGeometryNode()

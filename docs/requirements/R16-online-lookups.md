@@ -60,8 +60,8 @@ are listed as "Not recognized" and left alone; it doesn't guess.
 R16.7. **When a lookup fails.** With no network, a service that doesn't answer, or nothing found,
 the dialog says which ("Couldn't reach musicbrainz.org. Check the connection and try again.",
 "No release matches Tide Tables by Lumen Drift"), and nothing changes. Lookups are kept to each
-service's pace (A7.2), so a long one shows its progress and can be cancelled; what was saved
-before cancelling stays.
+service's pace (A7.2), so a long one shows its progress and can be canceled; what was saved
+before canceling stays.
 
 R16.8. **Asking again.** Answers are kept in the cache (R1.5) for 30 days, so reopening a dialog
 doesn't ask again; **Clear lookup cache** (R13.10) empties it.

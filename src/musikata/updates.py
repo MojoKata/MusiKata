@@ -127,8 +127,8 @@ def _link(m: re.Match[str]) -> str:
 def notes_html(markdown: str, link: str = "") -> str:
     """A release's notes (GitHub's Markdown) as the rich text the dialog shows, made safe: read by
     Qt's own Markdown reader with HTML shown as text, every image replaced by its words (nothing is
-    fetched: no remote images), colours and fonts left to the dialog, links underlined and in
-    `link` (a colour's name: the theme's, as rich text takes no link colour from its Text); plain
+    fetched: no remote images), colors and fonts left to the dialog, links underlined and in
+    `link` (a color's name: the theme's, as rich text takes no link color from its Text); plain
     text when what Qt makes would still hold an image."""
     doc = QTextDocument()
     features = (QTextDocument.MarkdownFeature.MarkdownDialectGitHub
@@ -152,7 +152,7 @@ def notes_html(markdown: str, link: str = "") -> str:
         cursor.setPosition(position)
         cursor.setPosition(position + length, QTextCursor.MoveMode.KeepAnchor)
         cursor.insertText(alt, plain)
-    _uncolour(doc, link)
+    _uncolor(doc, link)
     html = _BODY.sub("<body>", doc.toHtml())
     if "<img" in html or "background-image" in html:  # never reached: Qt made an image
         log.warning("a release's notes held an image after it was taken out; shown as text")
@@ -161,9 +161,9 @@ def notes_html(markdown: str, link: str = "") -> str:
     return html
 
 
-def _uncolour(doc: QTextDocument, link: str) -> None:
-    """Every colour Qt gave the notes' text taken off (a link's blue), so the dialog's own shows;
-    links underlined, in `link` when it is a colour."""
+def _uncolor(doc: QTextDocument, link: str) -> None:
+    """Every color Qt gave the notes' text taken off (a link's blue), so the dialog's own shows;
+    links underlined, in `link` when it is a color."""
     block = doc.begin()
     spans: list[tuple[int, int, bool]] = []
     while block.isValid():
@@ -268,7 +268,7 @@ class Updates(QObject):
         self._state = ""
         self._release: update.Release | None = None
         self._notes = ""
-        self._link = ""  # the theme's link colour, QML's (`setLinkColour`)
+        self._link = ""  # the theme's link color, QML's (`setLinkColor`)
         self._html = ""
         self._message = ""
         self._progress = (0, 0)
@@ -361,7 +361,7 @@ class Updates(QObject):
             self.changed.emit()
             return
         if result.failure is not None:
-            self._state = FAILED if result.failure.kind != http.CANCELLED else ""
+            self._state = FAILED if result.failure.kind != http.CANCELED else ""
             self._message = failure_text(result.failure)
             if not self._state:
                 self._open = False
@@ -431,7 +431,7 @@ class Updates(QObject):
         release = self._release
         assert release is not None
         if result.failure is not None:
-            if result.failure.kind == http.CANCELLED:
+            if result.failure.kind == http.CANCELED:
                 self._state = NEWER
             else:
                 self._state, self._message = FAILED, failure_text(result.failure)
@@ -556,13 +556,13 @@ class Updates(QObject):
             self._html = notes_html(self._notes, self._link)
         return self._html if self._notes.strip() else ""
 
-    def _set_link(self, colour: str) -> None:
-        if colour != self._link:
-            self._link, self._html = colour, ""
+    def _set_link(self, color: str) -> None:
+        if color != self._link:
+            self._link, self._html = color, ""
             self.changed.emit()
 
     notes = QtProperty(str, _get_notes, notify=changed)
-    linkColour = QtProperty(str, lambda self: self._link, _set_link, notify=changed)
+    linkColor = QtProperty(str, lambda self: self._link, _set_link, notify=changed)
     message = QtProperty(str, lambda self: self._message, notify=changed)
     progress = QtProperty(dict, _get_progress, notify=changed)
     sent = QtProperty(str, lambda self: update.SENDS + ".", notify=changed)

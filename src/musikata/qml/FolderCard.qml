@@ -5,7 +5,7 @@ import "."
 // A folder or a song in Folders' Cards mode (R2.9.4, L06-folders-cards, L26, L27), the one size
 // for both (#148). A folder: a wide card with its cover at the left, its name and counts, and its
 // state chip (R2.9.5: "Fixable" or "Untagged", how many files in its tooltip); tinted with its
-// cover's colour (R6.2.2, `tints`), strongest on the left, by the cover. A song (`song`): the card
+// cover's color (R6.2.2, `tints`), strongest on the left, by the cover. A song (`song`): the card
 // untinted, its embedded cover (else a note) with a note badge, its name in the regular weight and
 // its time. A song's mark (R2.8.2: amber, red for a file that couldn't be read, its problems in its
 // tooltip, a click opening the Problems panel) and a folder's, of every song beneath it with its

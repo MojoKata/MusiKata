@@ -963,7 +963,7 @@ def test_the_bar_shows_the_song_and_its_buttons_play_it(shell, qtbot, qtlog):
 
 
 @pytest.mark.slow
-def test_a_root_gone_while_a_song_plays_greys_next_and_up_next_says_why(
+def test_a_root_gone_while_a_song_plays_grays_next_and_up_next_says_why(
     shell, tmp_path, qtbot, qtlog
 ):
     p, engine, lib = shell.player, shell.engine_, shell.library

@@ -311,10 +311,10 @@ def look_up(
     """Find online… (R16.4) on the lookup's thread: the releases matching the album, best first,
     each one's front cover's 500-pixel copy (A7.5) decoded and given to `found` with its thumbnail
     and the address of its full size; `told` hears what it is doing. Why it found none, in R16.7's
-    words ("" when it found some, or was cancelled)."""
+    words ("" when it found some, or was canceled)."""
     got = found_online.releases(client, asked, cancel, told)
     if got.failure is not None:
-        return "" if got.failure.kind == http.CANCELLED else got.failure.text
+        return "" if got.failure.kind == http.CANCELED else got.failure.text
     assert got.value is not None
     n = 0
     for i, scored in enumerate(got.value, 1):
@@ -322,13 +322,13 @@ def look_up(
         image = found_online.front(client, scored.release.id, cancel)
         if image.failure is not None:
             if found_online.gives_up(image.failure):
-                return "" if image.failure.kind == http.CANCELLED else image.failure.text
+                return "" if image.failure.kind == http.CANCELED else image.failure.text
             continue
         assert image.value is not None
         preview = coverart.image(client, image.value.at(found_online.PREVIEW), cancel)
         if preview.failure is not None:
             if found_online.gives_up(preview.failure):
-                return "" if preview.failure.kind == http.CANCELLED else preview.failure.text
+                return "" if preview.failure.kind == http.CANCELED else preview.failure.text
             continue
         assert preview.value is not None
         ready = prepare(preview.value, thumb=CARD)
@@ -796,7 +796,7 @@ class AlbumArt(QObject):
             try:
                 got = coverart.image(client, address, cancel)
                 if got.failure is not None:
-                    why = "" if got.failure.kind == http.CANCELLED else got.failure.text
+                    why = "" if got.failure.kind == http.CANCELED else got.failure.text
                     emit((ticket, "full", key, None, None, why))
                     return
                 assert got.value is not None
@@ -848,7 +848,7 @@ class AlbumArt(QObject):
             self._ready[key] = Prepared(forms, thumb)
         problem = f"its full size couldn't be had: {why}" if why else ""
         if forms is None and not why:
-            return  # cancelled: it is fetched again when chosen
+            return  # canceled: it is fetched again when chosen
         self._online = [replace(o, size=size or o.size, problem=problem)
                         if art.key_of(o.data) == key else o for o in self._online]  # fmt: skip
         self._regather()
@@ -1095,7 +1095,7 @@ class AlbumArt(QObject):
             self._saved(songs)  # their rows (Library.saved); cover.jpg's folder is rescanned
         if self._history is not None:
             self._history.after_save(out)  # type: ignore[arg-type]
-        if self._close_after and not self._failed and not out.cancelled:
+        if self._close_after and not self._failed and not out.canceled:
             self.close()
         self.savingChanged.emit()
         self.changed.emit()

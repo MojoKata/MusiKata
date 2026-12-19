@@ -87,11 +87,11 @@ class Fingerprint:
 @dataclass(frozen=True)
 class Made:
     """One file's fingerprint (`value`), or why there is none (`why`, in plain words), or that it
-    was cancelled."""
+    was canceled."""
 
     value: Fingerprint | None = None
     why: str = ""
-    cancelled: bool = False
+    canceled: bool = False
 
 
 def parse(out: bytes) -> Fingerprint:
@@ -130,13 +130,13 @@ def error_of(err: bytes, status: int) -> str:
 
 @dataclass(frozen=True)
 class Ran:
-    """How a program ran: its status and what it wrote; `cancelled` or `timed_out` when it was
+    """How a program ran: its status and what it wrote; `canceled` or `timed_out` when it was
     stopped."""
 
     status: int = 0
     out: bytes = b""
     err: bytes = b""
-    cancelled: bool = False
+    canceled: bool = False
     timed_out: bool = False
 
 
@@ -166,7 +166,7 @@ def run_process(
             if stopped or clock() >= end:
                 child.kill()
                 child.communicate()
-                return Ran(-1, cancelled=stopped, timed_out=not stopped)
+                return Ran(-1, canceled=stopped, timed_out=not stopped)
 
 
 def made(
@@ -186,8 +186,8 @@ def made(
     except OSError as e:
         log.warning("fpcalc (%s) couldn't start for %s: %s", fpcalc, path, e)
         return Made(why=f"fpcalc couldn't start: {e.strerror or e}")
-    if ran.cancelled:
-        return Made(cancelled=True)
+    if ran.canceled:
+        return Made(canceled=True)
     if ran.timed_out:
         log.warning("fpcalc took over %g s on %s; stopped", timeout, path)
         return Made(why=f"fpcalc took over {timeout:g} seconds on {name}")

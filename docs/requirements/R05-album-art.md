@@ -64,7 +64,7 @@ R5.8. **Folder covers and mosaics.** In Folders (R2.9.3) every folder shows a pi
    | 3 | A half on the left, two quarters on the right |
    | 4 | A 2 × 2 grid |
 
-   The pieces are centre crops of the covers with a 2 px gap between them, under the same
+   The pieces are center crops of the covers with a 2 px gap between them, under the same
    rounded corner as a single cover.
 3. **None.** A folder with no picture anywhere beneath it shows the dashed tile of R5.7, with a
    folder icon and "No art".

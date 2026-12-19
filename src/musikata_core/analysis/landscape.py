@@ -1,13 +1,13 @@
 """The 3D analyzer's landscape (R11.3, A5.3): the last few seconds of spectra (A5.2), each a slice,
-projected into a perspective landscape. Depth scales a slice's width and height towards a vanishing
-point at the middle of the horizon and moves it up towards the horizon; the newest slice is at the
+projected into a perspective landscape. Depth scales a slice's width and height toward a vanishing
+point at the middle of the horizon and moves it up toward the horizon; the newest slice is at the
 front, the oldest at the back. Slices are drawn back to front, each a filled strip in the
-background colour (which hides what is behind it) under a line strip in its colour, the colour
+background color (which hides what is behind it) under a line strip in its color, the color
 stepping from cyan at the front to violet at the back.
 
 `Landscape` keeps the slices: the newest levels at the front each frame, and a slice kept every
 SLICE seconds, which recedes as the landscape's time goes on and is let go once older than the
-seconds the landscape holds (the speed of R11.3.1). `project` places them, `colours` colours them
+seconds the landscape holds (the speed of R11.3.1). `project` places them, `colors` colors them
 and `strip` makes them one triangle strip, the vertices of the scene graph's one geometry node
 (A5.3). The projection is the mockup N02's (docs/mockups/src/render.py, `n02_now_3d`).
 
@@ -29,8 +29,8 @@ BACK_SCALE = 0.38  # the back slice's width and height, as a share of the front'
 RISE = 0.85  # how a slice's foot climbs to the horizon with depth: depth ** RISE of the way
 AMPLITUDE = 0.367  # a full band's height at the front, as a share of the landscape's height
 HORIZON = 0.14  # the back slice's foot, as a share of the landscape's height from its top
-DIM = 0.35  # how far the back slice's line is darkened towards the background
-FILL_FRONT, FILL_BACK = 0.22, 0.10  # how much of its colour a slice's fill takes, front and back
+DIM = 0.35  # how far the back slice's line is darkened toward the background
+FILL_FRONT, FILL_BACK = 0.22, 0.10  # how much of its color a slice's fill takes, front and back
 LINE_FRONT, LINE_BACK = 1.6, 1.0  # a slice's line width in pixels, front and back
 
 Rgb = tuple[int, int, int]
@@ -120,8 +120,8 @@ def project(
 ) -> Places:
     """Slices of `levels` (slices × bands, 0 to 1) at `depths` placed in a landscape `width` ×
     `height`: the front slice across the whole width standing on the bottom, a full band
-    AMPLITUDE of the height tall; deeper ones narrower and lower by `scale`, centred on the
-    vanishing point, their feet risen towards the horizon (`feet`). Low bands on the left."""
+    AMPLITUDE of the height tall; deeper ones narrower and lower by `scale`, centered on the
+    vanishing point, their feet risen toward the horizon (`feet`). Low bands on the left."""
     levels = np.clip(np.asarray(levels, np.float32), 0.0, 1.0)
     count, bands = levels.shape
     shares = scale(depths)
@@ -148,15 +148,15 @@ def _mix(
     return (a + (b - a) * share[:, None]).astype(np.float32)
 
 
-def colours(
+def colors(
     depths: NDArray[np.float32],
     front: Rgb = CYAN,
     back: Rgb = VIOLET,
     background: Rgb = BACKGROUND,
 ) -> tuple[NDArray[np.uint8], NDArray[np.uint8]]:
-    """Each slice's line and fill colours, RGBA bytes, all opaque: the line stepping from `front`
-    at depth 0 to `back` at depth 1, darkened towards `background` with depth (DIM at the back);
-    the fill the background with a little of the line's colour (FILL_FRONT at the front to
+    """Each slice's line and fill colors, RGBA bytes, all opaque: the line stepping from `front`
+    at depth 0 to `back` at depth 1, darkened toward `background` with depth (DIM at the back);
+    the fill the background with a little of the line's color (FILL_FRONT at the front to
     FILL_BACK at the back), so it hides what is behind it."""
     z = np.clip(np.asarray(depths, np.float32), 0.0, 1.0)
     near, far, ground = (np.array(c, np.float32)[None, :] for c in (front, back, background))
@@ -192,7 +192,7 @@ def strip(
     """The slices at `places`, in their order, as one triangle strip: each slice's fill (from
     its foot up to its line, in `fill`) then its line (`widths` thick about its points, in
     `line`), each joined to the next by its last vertex and the next's first repeated (triangles
-    of no area). The points (rows of x, y) and their RGBA colours, `vertices_per_slice` a slice."""
+    of no area). The points (rows of x, y) and their RGBA colors, `vertices_per_slice` a slice."""
     points = places.points
     count, bands, _ = points.shape
     if not count or not bands:

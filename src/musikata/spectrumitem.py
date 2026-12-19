@@ -2,8 +2,8 @@
 visualization, the spectrum of what is heard (A5.2, musikata_core.analysis.spectrum) as 32
 translucent white bars, rising and falling with the music, 30 frames a second. The mini player
 (R15.3) draws it smaller: over its Cover layout's art as it is, and as the Strip's and the
-Remote's ten bars (`bars`, `pad`, `gap`, `least`), each in its colour along the gradient of the
-design tokens (`colours`), a quiet one a dot. Over the mini player's Cover and the covers of what's
+Remote's ten bars (`bars`, `pad`, `gap`, `least`), each in its color along the gradient of the
+design tokens (`colors`), a quiet one a dot. Over the mini player's Cover and the covers of what's
 playing in the library's lists (R15.3, R2.6.1) the bars are black or white, whichever reads on the
 cover (`shade`, picked by musikata.tints), each over a faint halo a pixel wide in the other
 (`shaded`), and stand at least a 2-pixel stub (`least`), so paused they drop to stubs and stay.
@@ -120,19 +120,19 @@ def bar_rects(
     return out
 
 
-def bar_colours(count: int, colours: list[QColor]) -> NDArray[np.uint8]:
-    """Each of `count` bars' colour (RGBA bytes), from low to high along the gradient of
-    `colours`, evenly spaced (the design tokens' cyan, violet and pink, R6.2)."""
-    if not colours or not count:
+def bar_colors(count: int, colors: list[QColor]) -> NDArray[np.uint8]:
+    """Each of `count` bars' color (RGBA bytes), from low to high along the gradient of
+    `colors`, evenly spaced (the design tokens' cyan, violet and pink, R6.2)."""
+    if not colors or not count:
         return np.zeros((count, 4), np.uint8)
-    stops = [(i / max(1, len(colours) - 1), QColor(c)) for i, c in enumerate(colours)]
+    stops = [(i / max(1, len(colors) - 1), QColor(c)) for i, c in enumerate(colors)]
     return gradient(np.linspace(0.0, 1.0, count, dtype=np.float32), stops)
 
 
 def shaded(rects: NDArray[np.float32], shade: str) -> tuple[NDArray[np.float32], NDArray[np.uint8]]:
     """The bars of `rects` in `shade` ("white" or "black") at INK_ALPHA, each after its halo:
     the bar grown by a pixel each way, in the other shade at HALO_ALPHA, so it reads on any cover
-    (R2.6.1). Rectangles and their colours (RGBA rows), a halo then its bar; a bar of no height
+    (R2.6.1). Rectangles and their colors (RGBA rows), a halo then its bar; a bar of no height
     has a halo of none."""
     ink = SHADES.get(shade, SHADES["white"])
     other = SHADES["black" if ink == SHADES["white"] else "white"]
@@ -141,18 +141,18 @@ def shaded(rects: NDArray[np.float32], shade: str) -> tuple[NDArray[np.float32],
     halos[rects[:, 3] <= 0] = 0.0
     quads = np.empty((2 * count, 4), np.float32)
     quads[0::2], quads[1::2] = halos, rects
-    colours = np.empty((2 * count, 4), np.uint8)
-    colours[0::2] = (*other, round(HALO_ALPHA * 255))
-    colours[1::2] = (*ink, round(INK_ALPHA * 255))
-    return quads, colours
+    colors = np.empty((2 * count, 4), np.uint8)
+    colors[0::2] = (*other, round(HALO_ALPHA * 255))
+    colors[1::2] = (*ink, round(INK_ALPHA * 255))
+    return quads, colors
 
 
 def bar_vertices(
-    rects: NDArray[np.float32], height: float, colours: NDArray[np.uint8] | None = None
+    rects: NDArray[np.float32], height: float, colors: NDArray[np.uint8] | None = None
 ) -> NDArray[np.void]:
-    """The bars as triangles, six vertices a bar, coloured white at TOP_ALPHA at the item's top
-    to FOOT_ALPHA at its foot, or each its own of `colours` (RGBA rows, a bar each), premultiplied
-    as the scene graph takes vertex colours; a bar of no height has none."""
+    """The bars as triangles, six vertices a bar, colored white at TOP_ALPHA at the item's top
+    to FOOT_ALPHA at its foot, or each its own of `colors` (RGBA rows, a bar each), premultiplied
+    as the scene graph takes vertex colors; a bar of no height has none."""
     shown = rects[:, 3] > 0
     rects = rects[shown]
     count = len(rects)
@@ -164,8 +164,8 @@ def bar_vertices(
     xs = np.stack([x0, x1, x0, x1, x1, x0], axis=1).reshape(-1)
     ys = np.stack([y0, y0, y1, y0, y1, y1], axis=1).reshape(-1)
     vertices["x"], vertices["y"] = xs, ys
-    if colours is not None:
-        vertices["rgba"] = premultiplied(np.repeat(colours[shown], 6, axis=0))
+    if colors is not None:
+        vertices["rgba"] = premultiplied(np.repeat(colors[shown], 6, axis=0))
         return vertices
     share = np.clip(ys / max(height, 1e-6), 0.0, 1.0)
     alpha = np.round((TOP_ALPHA + (FOOT_ALPHA - TOP_ALPHA) * share) * 255).astype(np.uint8)
@@ -179,15 +179,15 @@ class CoverSpectrum(QQuickItem):
     """The cover's spectrum as QML places it (`CoverSpectrum` of `import MusiKata`): the spectrum
     of what `player` (the Player bridge, whose `analyzer` is the analyzer's ring) plays, drawn
     while `playing` and shown; `levels` are the bars' heights now (0 to 1), `running` whether it
-    draws frames. `bars` (32), `pad`, `gap` and `least` shape the bars; with `colours` each bar
-    is its colour along their gradient, with a `shade` ("white" or "black") that shade over its
+    draws frames. `bars` (32), `pad`, `gap` and `least` shape the bars; with `colors` each bar
+    is its color along their gradient, with a `shade` ("white" or "black") that shade over its
     halo (`shaded`), without either translucent white."""
 
     playerChanged = Signal()
     playingChanged = Signal()
     framed = Signal()  # a frame was drawn: `levels` moved
     runningChanged = Signal()
-    shapeChanged = Signal()  # bars, pad, gap, least, colours, shade
+    shapeChanged = Signal()  # bars, pad, gap, least, colors, shade
 
     BARS = spectrum.COVER_BARS  # the bars until `bars` sets them
 
@@ -202,12 +202,12 @@ class CoverSpectrum(QQuickItem):
         self._wanted = False
         self._spectrum = spectrum.Spectrum(spectrum.BANDS, bars=self.BARS)
         self._pad, self._gap, self._least = float(PAD), float(GAP), 0.0
-        self._colours: list[QColor] = []
+        self._colors: list[QColor] = []
         self._shade = ""
         self._held = False  # the tour's generated levels shown, still (`go`)
         self._vertices = np.zeros(0, VERTEX)
         self._rects = [QRectF() for _ in range(self.BARS)]
-        self._bar_colours: list[QColor] = []
+        self._bar_colors: list[QColor] = []
         self._software: list[QSGRectangleNode] = []
         self._watched = 0  # the window whose state is followed, by its C++ address
         self._timer = QTimer(self)
@@ -273,10 +273,10 @@ class CoverSpectrum(QQuickItem):
             self._least = least
             self._shaped()
 
-    def _set_colours(self, colours: list[object]) -> None:
-        found = [QColor(c) for c in colours or []]
-        if [c.rgba() for c in found] != [c.rgba() for c in self._colours]:
-            self._colours = found
+    def _set_colors(self, colors: list[object]) -> None:
+        found = [QColor(c) for c in colors or []]
+        if [c.rgba() for c in found] != [c.rgba() for c in self._colors]:
+            self._colors = found
             self._shaped()
 
     def _set_shade(self, shade: str) -> None:
@@ -296,7 +296,7 @@ class CoverSpectrum(QQuickItem):
     pad = QtProperty(float, lambda self: self._pad, _set_pad, notify=shapeChanged)
     gap = QtProperty(float, lambda self: self._gap, _set_gap, notify=shapeChanged)
     least = QtProperty(float, lambda self: self._least, _set_least, notify=shapeChanged)
-    colours = QtProperty(list, lambda self: self._colours, _set_colours, notify=shapeChanged)
+    colors = QtProperty(list, lambda self: self._colors, _set_colors, notify=shapeChanged)
     shade = QtProperty(str, lambda self: self._shade, _set_shade, notify=shapeChanged)
 
     # ---------- when it draws (R11.3.2, A5.5) ----------
@@ -381,17 +381,17 @@ class CoverSpectrum(QQuickItem):
     def _reshape(self) -> None:
         levels = self._levels()
         rects = bar_rects(levels, self.width(), self.height(), self._pad, self._gap, self._least)
-        colours: NDArray[np.uint8] | None = None
+        colors: NDArray[np.uint8] | None = None
         if self._shade in SHADES:
-            rects, colours = shaded(rects, self._shade)
-        elif self._colours:
-            colours = bar_colours(len(rects), self._colours)
-        self._vertices = bar_vertices(rects, self.height(), colours)
+            rects, colors = shaded(rects, self._shade)
+        elif self._colors:
+            colors = bar_colors(len(rects), self._colors)
+        self._vertices = bar_vertices(rects, self.height(), colors)
         # every bar a rectangle, those of no height too (`_software_node`)
         self._rects = [QRectF(*(float(v) for v in r)) for r in rects] or [QRectF() for _ in levels]
-        self._bar_colours = (
-            [QColor(int(r), int(g), int(b), int(a)) for r, g, b, a in colours]
-            if colours is not None
+        self._bar_colors = (
+            [QColor(int(r), int(g), int(b), int(a)) for r, g, b, a in colors]
+            if colors is not None
             else []
         )
         self.update()
@@ -408,7 +408,7 @@ class CoverSpectrum(QQuickItem):
         return self._geometry_node(old)
 
     def _geometry_node(self, old: QSGNode | None) -> QSGNode:
-        """One geometry node: the bars' triangles, coloured per vertex."""
+        """One geometry node: the bars' triangles, colored per vertex."""
         node = old if isinstance(old, QSGGeometryNode) else None
         if node is None:
             node = QSGGeometryNode()
@@ -439,7 +439,7 @@ class CoverSpectrum(QQuickItem):
                 root.appendChildNode(rect)
                 self._software.append(rect)
         white = QColor(255, 255, 255, round(SOFTWARE_ALPHA * 255))
-        tints = self._bar_colours if len(self._bar_colours) == len(self._rects) else []
+        tints = self._bar_colors if len(self._bar_colors) == len(self._rects) else []
         for i, node in enumerate(self._software):
             node.setRect(self._rects[i] if i < len(self._rects) else QRectF())
             node.setColor(tints[i] if tints and i < len(tints) else white)

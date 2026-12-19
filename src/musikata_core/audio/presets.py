@@ -158,7 +158,7 @@ def _slopes(gains: np.ndarray, points: np.ndarray) -> np.ndarray:
 
 
 def _fit_step(unit: np.ndarray, rest: np.ndarray, gains: np.ndarray) -> np.ndarray:
-    """The least-squares step of the sliders towards `rest` (the dB still to go, at each point),
+    """The least-squares step of the sliders toward `rest` (the dB still to go, at each point),
     `unit` each slider's dB per dB: a slider the step would take past ±12 dB is held at that limit,
     and the step taken again for the others."""
     low, high = GAINS
@@ -287,7 +287,7 @@ _FC = re.compile(rf"\bfc\s*{_NUMBER}\s*(?:hz)?", re.I)
 _GAIN = re.compile(rf"\bgain\s*{_NUMBER}\s*(?:db)?", re.I)
 _Q = re.compile(rf"\bq\s*{_NUMBER}", re.I)
 _BW = re.compile(rf"\bbw\s*(?:oct\s*)?{_NUMBER}", re.I)
-# Equalizer APO's filter types MusiKata reads (R19.7): peak, low and high shelves (by their centre
+# Equalizer APO's filter types MusiKata reads (R19.7): peak, low and high shelves (by their center
 # or their corner, with or without a Q or a slope), low and high pass (with or without a Q)
 APO_TYPES = {"PK": "bell", "PEQ": "bell", "LSC": "low-shelf", "LS": "low-shelf",
              "HSC": "high-shelf", "HS": "high-shelf", "LP": "high-cut", "LPQ": "high-cut",

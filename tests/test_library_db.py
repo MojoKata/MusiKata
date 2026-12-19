@@ -202,7 +202,7 @@ def test_an_index_of_slice_5_gains_needs_attentions_columns_and_its_songs_are_re
 
 
 def test_an_index_of_slice_6_gains_the_copies_key_and_its_songs_are_read_again(tmp_path):
-    """Version 9 (A2.6, R2.12): the normalised pair of artist and title is worked out from the
+    """Version 9 (A2.6, R2.12): the normalized pair of artist and title is worked out from the
     tags by the scan, so every song is read again; it is indexed with the length."""
     path = str(tmp_path / "musikata.db")
     c = db.connect(path)

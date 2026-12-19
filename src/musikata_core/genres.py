@@ -2,7 +2,7 @@
 merging a genre in every song that has it.
 
 - **Several genres per song** (R9.2) are read and written by `tags` (`parse.genres`), and kept in
-  the index's `song_genre`, a row per genre (A2.1); a song counts towards each of its genres.
+  the index's `song_genre`, a row per genre (A2.1); a song counts toward each of its genres.
 - **A tile** (R9.1) is a genre's name, how many songs and albums have it, and three of its covers,
   those of the albums with the most of its songs (`tiles`, from the rows `read_tiles` reads).
 - **Near duplicates** (R9.5) are names whose `key` is the same: case, accents, spacing and

@@ -2,7 +2,7 @@
 """The macOS .dmg's window (R1.4.1, A6.5.3): what Finder shows when the .dmg is opened. MusiKata's
 icon, an arrow with "Drag" above it and Applications at 128 points; under them, "Fix Mac won't
 open.txt" and the license files in a row along the bottom, each with an icon of its own; all on a
-background picture of one grey that Finder's names, black over a picture even in Dark mode, read
+background picture of one gray that Finder's names, black over a picture even in Dark mode, read
 on; the mounted disk with MusiKata's icon, never indexed by Spotlight, whose hold on it kept a
 closed window's disk from ejecting.
 
@@ -52,8 +52,8 @@ CONTENT = (WINDOW[0], WINDOW[1] - TITLE_BAR)
 # and its name fits above them too
 BARS = 56
 ICON, TEXT = 128, 12  # the icons' size and their names' text size
-TOP, ROW = 96, 226  # the main icons' centre line, and the bottom row's
-# where Finder puts each icon's centre; the bottom row in order, the help file first
+TOP, ROW = 96, 226  # the main icons' center line, and the bottom row's
+# where Finder puts each icon's center; the bottom row in order, the help file first
 PLACES = {
     APP: (160, TOP),
     APPLICATIONS: (440, TOP),
@@ -62,17 +62,17 @@ PLACES = {
     LICENSES[1]: (450, ROW),
 }
 PAGE = 0.4  # a bottom-row page's height, as a part of its icon's square
-ARROW = (244, 356)  # from x, to its tip, on the main icons' centre line
+ARROW = (244, 356)  # from x, to its tip, on the main icons' center line
 # the word above the arrow: its text size, and its line's foot, clear of the arrow's head
 WORD, WORD_SIZE, WORD_GAP = "Drag", 20, 16
 # Finder's names under the icons, as the owner's Mac draws them: NAME_GAP below the icon's square,
 # in lines NAME_LINE high; a name wider than its icon (at about 0.6 of TEXT a letter) wraps onto a
 # second line. The names show their extensions when the user's Finder settings have them.
 NAME_GAP, NAME_LINE = 10, 15
-# the one grey behind everything: Finder's black names read on it at 5.0:1, white ones at 4.2:1
-GREY = "#777c85"
+# the one gray behind everything: Finder's black names read on it at 5.0:1, white ones at 4.2:1
+GRAY = "#777c85"
 # the Applications folder's blue as Finder drew it on the owner's Mac (its icon's most common
-# colour), and the word and the arrow in it: its hue and saturation, darkened to 3.2:1 on GREY
+# color), and the word and the arrow in it: its hue and saturation, darkened to 3.2:1 on GRAY
 FOLDER_BLUE = "#89c5ee"
 BLUE = "#0b314c"
 # the help file's red
@@ -115,14 +115,14 @@ def word_box() -> tuple[float, float, float, float]:
 
 
 def paint(p) -> None:
-    """The background, WINDOW points wide and high, onto the QPainter `p`: GREY, with the arrow
+    """The background, WINDOW points wide and high, onto the QPainter `p`: GRAY, with the arrow
     between the main icons and WORD above it, in BLUE. Finder draws the icons and their names over
     it."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QPen, QPolygonF
 
     w, h = WINDOW
-    p.fillRect(QRectF(0, 0, w, h), QColor(GREY))
+    p.fillRect(QRectF(0, 0, w, h), QColor(GRAY))
     blue = QColor(BLUE)
     start, tip = ARROW
     pen = QPen(blue, 5)

@@ -169,10 +169,10 @@ def test_a_rules_fields_are_read_in_the_shapes_they_come_in(text, rule):
 
 
 def test_fields_it_doesnt_know_are_kept_when_the_rule_is_written_again():
-    rule = smart.parse_rule('{"rating": 4, "colour": "blue", "nested": {"a": [1, null]}}')
+    rule = smart.parse_rule('{"rating": 4, "color": "blue", "nested": {"a": [1, null]}}')
     assert rule is not None
     again = json.loads(smart.format_rule(Rule(rating=5, extra=rule.extra)))
-    assert again["colour"] == "blue" and again["nested"] == {"a": [1, None]}
+    assert again["color"] == "blue" and again["nested"] == {"a": [1, None]}
     assert again["rating"] == 5
 
 

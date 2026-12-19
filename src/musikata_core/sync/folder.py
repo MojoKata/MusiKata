@@ -24,7 +24,7 @@ a song whose ratings are kept in `ratings.json` (R10.3, R10.4), which goes there
 (`settings.set_root`, by its group and field), an exclusion as a `.musikataignore` made or removed
 (`scanner.ignore`, `unignore`), an ordinary playlist's list written over its file's lines
 (`merge.write_list`, each entry's `#EXTINF` kept), a smart playlist's rule into its file's
-`#MUSIKATA-RULE:` line; a computer's colour is the cluster's (`engine` keeps it in cluster.json).
+`#MUSIKATA-RULE:` line; a computer's color is the cluster's (`engine` keeps it in cluster.json).
 Each says the files it changed, read again into the record so no scan logs them; none of it goes
 through the journal, so nothing is logged again."""
 
@@ -332,7 +332,7 @@ class Values:
             return self._list(key, value)
         if scope == merge.RULE:
             return self._rule(key, value)
-        return []  # a colour: the cluster's (engine); a dismissal: #180's
+        return []  # a color: the cluster's (engine); a dismissal: #180's
 
     def _read(self, key: str) -> playlists.Playlist:
         try:

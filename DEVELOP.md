@@ -63,7 +63,7 @@ commits to `docs/requirements/`; this list changes with them.
 | [#6](https://github.com/MojoKata/MusiKata/issues/6) | Identify by sound (R16.6) |
 | [#7](https://github.com/MojoKata/MusiKata/issues/7) | Timing plain lyrics by tapping along (R17.5's **Set time**) |
 | [#8](https://github.com/MojoKata/MusiKata/issues/8) | The light theme |
-| [#123](https://github.com/MojoKata/MusiKata/issues/123) | Screen readers (R18.1), the keyboard beyond R6.9 (R18.2), contrast and colour (R18.4), Reduce motion's effect (R18.5, R13.8, R7.10: Settings keeps the choice, with its Later pill) and tier 2's size and speed targets (R1.11); the first release keeps app scaling and text size (R18.3) and R6.9's keyboard |
+| [#123](https://github.com/MojoKata/MusiKata/issues/123) | Screen readers (R18.1), the keyboard beyond R6.9 (R18.2), contrast and color (R18.4), Reduce motion's effect (R18.5, R13.8, R7.10: Settings keeps the choice, with its Later pill) and tier 2's size and speed targets (R1.11); the first release keeps app scaling and text size (R18.3) and R6.9's keyboard |
 | | Translations other than English (R1.10) |
 
 Signing and notarizing the Mac apps, and moving them to Homebrew's own casks, follow a Developer ID

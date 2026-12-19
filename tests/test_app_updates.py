@@ -165,7 +165,7 @@ def test_what_the_dialog_says_in_each_state():
 
 def test_the_notes_are_rich_text_with_no_image_and_their_html_shown_as_text(qapp):
     """R1.9's notes as GitHub gives them (Markdown): headings, lists, code and links shown; an
-    image is its words, never fetched; HTML is text; Qt's colours and fonts are the dialog's."""
+    image is its words, never fetched; HTML is text; Qt's colors and fonts are the dialog's."""
     html = updates.notes_html(
         '### New\n* **Bold** and `code <b>` and <img src="https://x.test/a.png"> raw\n'
         "![a cover](https://x.test/c.png) and [![badge](https://x.test/b.svg)](https://x.test/)\n"
@@ -180,18 +180,18 @@ def test_the_notes_are_rich_text_with_no_image_and_their_html_shown_as_text(qapp
     assert '<body style="' not in html and "<h3" in html
 
 
-def test_the_notes_links_take_the_themes_colour_and_follow_it(qapp):
-    """Rich text takes no link colour from its Text, so the dialog gives the theme's
+def test_the_notes_links_take_the_themes_color_and_follow_it(qapp):
+    """Rich text takes no link color from its Text, so the dialog gives the theme's
     (UpdateDialog.qml's Binding) and the notes are made again when it changes."""
     html = updates.notes_html("[the page](https://x.test/)", "#a78bfa")
     assert "color:#a78bfa" in html and "text-decoration: underline" in html
-    assert "color:" not in updates.notes_html("[the page](https://x.test/)", "not a colour")
+    assert "color:" not in updates.notes_html("[the page](https://x.test/)", "not a color")
     c, _net = client((LATEST, release_answer()))
     u, *_ = bridge(c)
     u.check()
     assert "color:" not in u.property("notes")
-    u.setProperty("linkColour", "#a78bfa")
-    assert "color:#a78bfa" in u.property("notes") and u.property("linkColour") == "#a78bfa"
+    u.setProperty("linkColor", "#a78bfa")
+    assert "color:#a78bfa" in u.property("notes") and u.property("linkColor") == "#a78bfa"
 
 
 def test_a_bare_address_is_linked_whole_as_github_links_it_but_never_in_code(qapp):

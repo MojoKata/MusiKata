@@ -52,7 +52,7 @@ another run waited 16 minutes and failed to get one, and GitHub is retiring them
 A `dev-<PR>` draft (a pull request's builds) has no Intel `.dmg`.
 
 Each `.dmg` opens to its own window (R1.4.1, A6.5.3), 600 × 450 with its title bar: `MusiKata.app`,
-an arrow with "Drag" above it and the link to Applications on a background picture of one grey, with
+an arrow with "Drag" above it and the link to Applications on a background picture of one gray, with
 `Fix Mac won't open.txt` and the license files along the bottom, each with an icon of its own, all
 in view with or without Finder's path and status bars, and the mounted disk with MusiKata's.
 `scripts/dmg_window.py` draws the pictures with Qt offscreen in the build's Python, before Qt is

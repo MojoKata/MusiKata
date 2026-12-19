@@ -106,7 +106,7 @@ class Clock:
 class FakePairing:
     """A8.8 stands behind this (#177): it says a commit when begun; its request ends unanswered a
     minute after (on the clock it is given), when a message asks it to ("words didn't match"), or
-    when cancelled; a `confirm` answers it (no minute after that)."""
+    when canceled; a `confirm` answers it (no minute after that)."""
 
     types = frozenset({"commit", "reveal", "confirm"})
 

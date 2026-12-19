@@ -14,7 +14,7 @@ turns instead (`Cycle`): C up to B and back down, each held for the interval cho
 the frames' time, so the count stops while nothing is drawn and a new song resets nothing.
 
 A figure's still lines are where its motion `z` is zero. The sand (`Sand`) slides down `z²`
-towards them and hops at random, harder where the plate moves more: the draft's model
+toward them and hops at random, harder where the plate moves more: the draft's model
 (drafts/172/plate.py), run as many small steps a second (STEPS), each frame as many as its time
 holds, so it is the same at 30 frames a second as at 60. How hard it hops follows the loudness
 (R11.6.2, `shaking`: tight, fine lines quiet, a loose cloud loud), a bass onset (radial's
@@ -25,7 +25,7 @@ old lines to the new.
 Now Playing's plate has no rim (`open_field`): the figure, UNIT_SHARE of the window's shorter side
 in radius, in the middle of the view, its modes carried on out to the window's edges, the outer
 rings evened up (Bessel waves fade as 1/sqrt(r)). The sand lives in a box the window's size round
-the view's centre (`place`), so as the now-playing bar slides away at rest (R11.4.2) the view
+the view's center (`place`), so as the now-playing bar slides away at rest (R11.4.2) the view
 grows over sand already there, and the grains are as many as the window's area asks at the sand's
 density (`grain_count`, R11.6.3), MOST at most. The mini player's plate (`disc_field`) is a disc
 with its rim, its sand DISC_GRAINS grains, shaken TIGHTER.
@@ -33,7 +33,7 @@ with its rim, its sand DISC_GRAINS grains, shaken TIGHTER.
 Each figure's field is worked out once for a size (`Fields`), on a grid GRID_STEP of the plate's
 radius apart (DISC_GRID across a disc), and each grain reads the grid cell it is in. `vertices`
 makes a frame the triangles of the scene graph's one geometry node, each grain a small square in
-its colour, coloured by its angle round the centre, mirrored, cyan at the top to pink at the foot
+its color, colored by its angle round the center, mirrored, cyan at the top to pink at the foot
 (as the radial analyzers' rings, radial.round_places), behind them the plate's glow; `splat` puts
 the grains into an image's pixels, for Qt Quick's software renderer. Plain NumPy, no Qt."""
 
@@ -48,7 +48,7 @@ from functools import cache
 import numpy as np
 from numpy.typing import NDArray
 
-from .radial import Follower, Onsets, Rgb, bass, colours, loudness
+from .radial import Follower, Onsets, Rgb, bass, colors, loudness
 from .spectrum import SIZE, magnitudes, mono
 
 # R11.6.1: the twelve figures, C first: (n, m, weight, phase) a mode
@@ -71,7 +71,7 @@ NOTES = ("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "
 FREE = 0.96  # k a little under the zero: the rim moves (a free plate)
 ZERO_SCAN = 0.05  # the steps J_n's zeros are looked for between
 PROFILE_STEP = (
-    0.004  # a mode's values out from the centre, this far apart (its waves are 0.4 or more)
+    0.004  # a mode's values out from the center, this far apart (its waves are 0.4 or more)
 )
 EVEN_FROM = 0.6  # the rimless field's outer rings evened up from this radius out
 # the pitch classes (R11.6.1)
@@ -99,7 +99,7 @@ DISC_GRAINS = 2000  # the mini player's plate
 DISC_GRAIN = 0.8  # its grain's side, in its pixels
 STEPS = 60.0  # the sand's steps a second
 SLIDE = 0.004  # how far a step slides a grain down the plate's motion
-PULL = 0.004  # and how far more towards a line where the plate moves
+PULL = 0.004  # and how far more toward a line where the plate moves
 STILL = 0.02  # the motion under which a grain is on a line, and isn't pulled
 HOP_FLOOR = 0.8  # a grain's hop where the plate is still, against 1 more where it moves most
 LOOSE = 0.15  # the share of grains that hop three times as hard
@@ -115,13 +115,13 @@ STRAYS = 0.12  # the share placed anywhere
 SETTLE = 40  # the steps a placing is shaken by, so it looks as settled sand does
 HEARD = (1.0, 0.15)  # the tour's moment of music heard (N20): its loudness, and a beat's kick
 # the plate's glow, behind the sand
-GLOW = 0.09  # its alpha at the centre (the gradient's middle colour)
+GLOW = 0.09  # its alpha at the center (the gradient's middle color)
 GLOW_REACH = 0.75  # its radius, a share of the view's height (Now Playing's)
-DISC_GLOW = (0.10, 0.05, 0.03)  # the disc's at its centre, at 0.7 of it, at its rim
+DISC_GLOW = (0.10, 0.05, 0.03)  # the disc's at its center, at 0.7 of it, at its rim
 DISC_GLOW_AT = 0.7
 RIM_ALPHA, RIM_WIDTH = 0.07, 1.0
 STEPS_ROUND = 64  # the glows' steps round a circle
-SHADES = 64  # the grains' colours, from the top to the foot
+SHADES = 64  # the grains' colors, from the top to the foot
 
 Points = NDArray[np.float32]
 
@@ -258,7 +258,7 @@ def bessel_zero(n: int, m: int) -> float:
 
 @cache
 def profile(n: int, m: int, reach: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """A mode's J_n(k r) from the centre out to `reach` (in the plate's radius), PROFILE_STEP
+    """A mode's J_n(k r) from the center out to `reach` (in the plate's radius), PROFILE_STEP
     apart: the radii and the values."""
     rs = np.linspace(0.0, reach, max(2, math.ceil(reach / PROFILE_STEP) + 1))
     return rs, bessel(n, bessel_zero(n, m) * FREE * rs)
@@ -334,7 +334,7 @@ def _field(figure: int, half_x: float, half_y: float, step: float,
 
 def open_field(figure: int, half_x: float, half_y: float, step: float = GRID_STEP) -> Field:
     """`figure`'s field with no rim (R11.6) over a box `half_x` × `half_y` each way from the
-    centre, its modes carried on out and multiplied by sqrt(r) from EVEN_FROM out, so the outer
+    center, its modes carried on out and multiplied by sqrt(r) from EVEN_FROM out, so the outer
     rings are as strong as the inner; the largest motion 1."""
     cols, rows = (round(2 * h / step) + 1 for h in (half_x, half_y))
     xs, ys = np.meshgrid(np.linspace(-half_x, half_x, cols), np.linspace(-half_y, half_y, rows))
@@ -388,7 +388,7 @@ class Fields:
 
 @dataclass(frozen=True)
 class Place:
-    """Where the sand is drawn: the plate's centre (`cx`, `cy`) and its radius in pixels (`unit`),
+    """Where the sand is drawn: the plate's center (`cx`, `cy`) and its radius in pixels (`unit`),
     the box the sand lives in, each half in the plate's radius (`box`; None for the disc), the
     grains it holds, and a grain's side in pixels."""
 
@@ -512,7 +512,7 @@ class Sand:
 
     def step(self, field: Field, seconds: float, hop: float) -> None:
         """The sand shaken for `seconds`, at STEPS steps a second, each step hopping `hop`: each
-        grain slides down the plate's motion squared and is pulled towards the nearest line where
+        grain slides down the plate's motion squared and is pulled toward the nearest line where
         the plate moves, then hops at random as hard as the plate moves under it. A frame's steps
         are taken in at most two at a time, the slide scaled with them and the hop with their
         square root, so a frame's time, not its count, sets how far the sand goes."""
@@ -658,9 +658,9 @@ VERTEX = np.dtype([("x", "<f4"), ("y", "<f4"), ("rgba", "u1", (4,))])  # the sce
 
 @cache
 def _palette(stops: tuple[Rgb, ...]) -> NDArray[np.uint32]:
-    """Every grain's colour, premultiplied RGBA bytes read as one number, SHADES from the top to
+    """Every grain's color, premultiplied RGBA bytes read as one number, SHADES from the top to
     the foot for each kind of GRAINS at its brightness: shade × kinds + kind."""
-    rgb = colours(np.linspace(0.0, 1.0, SHADES).astype(np.float32), 1.0, stops)[:, :3]
+    rgb = colors(np.linspace(0.0, 1.0, SHADES).astype(np.float32), 1.0, stops)[:, :3]
     out = np.empty((SHADES, len(GRAINS), 4), np.uint8)
     for kind, (_, alpha) in enumerate(GRAINS):
         out[:, kind, :3] = np.round(rgb * alpha)
@@ -669,11 +669,11 @@ def _palette(stops: tuple[Rgb, ...]) -> NDArray[np.uint32]:
     return flat
 
 
-def grain_colours(
+def grain_colors(
     points: Points, kinds: NDArray[np.intp], stops: Sequence[Rgb]
 ) -> NDArray[np.uint32]:
-    """Each grain's colour (premultiplied RGBA bytes, read as one number): its angle round the
-    centre from the top, mirrored, so the top is the gradient's start and the foot its end down
+    """Each grain's color (premultiplied RGBA bytes, read as one number): its angle round the
+    center from the top, mirrored, so the top is the gradient's start and the foot its end down
     both sides (as radial.round_places), at its kind's brightness (GRAINS)."""
     if not len(points):
         return np.zeros(0, np.uint32)
@@ -687,15 +687,15 @@ def grain_colours(
 
 
 def rgba_of(packed: NDArray[np.uint32]) -> NDArray[np.uint8]:
-    """Colours read as one number each (`grain_colours`'s) as rows of their RGBA bytes."""
+    """Colors read as one number each (`grain_colors`'s) as rows of their RGBA bytes."""
     out: NDArray[np.uint8] = np.ascontiguousarray(packed, np.uint32).view(np.uint8).reshape(-1, 4)
     return out
 
 
 def grain_vertices(points: Points, kinds: NDArray[np.intp], where: Place,
                    stops: Sequence[Rgb]) -> NDArray[np.void]:  # fmt: skip
-    """The grains as VERTEX rows, each a square two triangles (six rows) at the plate's centre
-    and radius, its side its kind's share of the grain's, in its colour (premultiplied)."""
+    """The grains as VERTEX rows, each a square two triangles (six rows) at the plate's center
+    and radius, its side its kind's share of the grain's, in its color (premultiplied)."""
     count = len(points)
     if not count:
         return np.zeros(0, VERTEX)
@@ -706,12 +706,12 @@ def grain_vertices(points: Points, kinds: NDArray[np.intp], where: Place,
     y = points[:, 1] * np.float32(where.unit)
     y += np.float32(where.cy)
     left, right, top, foot = x - half, x + half, y - half, y + half
-    words = np.empty((count, 6, 3), np.uint32)  # x and y as floats, then the colour
+    words = np.empty((count, 6, 3), np.uint32)  # x and y as floats, then the color
     xy = words.view(np.float32)
     for i, (xs, ys) in enumerate(((left, top), (right, top), (left, foot),
                                   (right, top), (right, foot), (left, foot))):  # fmt: skip
         xy[:, i, 0], xy[:, i, 1] = xs, ys
-    words[:, :, 2] = grain_colours(points, kinds, stops)[:, None]
+    words[:, :, 2] = grain_colors(points, kinds, stops)[:, None]
     out: NDArray[np.void] = words.reshape(-1).view(VERTEX)
     return out
 
@@ -727,17 +727,17 @@ def _rgba(rgb: Sequence[int], alpha: float) -> NDArray[np.uint8]:
 
 def _bands(cx: float, cy: float, radii: Sequence[float], rings: Sequence[NDArray[np.uint8]],
            ) -> tuple[Points, NDArray[np.uint8]]:  # fmt: skip
-    """Triangles from the centre out through `radii` (the first 0), each ring's colour
+    """Triangles from the center out through `radii` (the first 0), each ring's color
     `rings[i]`, blended between: a fan, then a band of two triangles a step between each ring."""
     pieces: list[Points] = []
     tints: list[NDArray[np.uint8]] = []
     i = np.arange(STEPS_ROUND)
     j = np.roll(i, -1)
-    centre = np.array([[cx, cy]], np.float32)
+    center = np.array([[cx, cy]], np.float32)
     for k in range(1, len(radii)):
         outer = _round(cx, cy, radii[k])
         if k == 1:
-            pieces.append(np.stack([np.repeat(centre, STEPS_ROUND, 0), outer[i], outer[j]],
+            pieces.append(np.stack([np.repeat(center, STEPS_ROUND, 0), outer[i], outer[j]],
                                    axis=1).reshape(-1, 2))  # fmt: skip
             tints.append(np.tile(np.stack([rings[0], rings[1], rings[1]]), (STEPS_ROUND, 1)))
         else:
@@ -753,9 +753,9 @@ def backdrop(
     where: Place, view_height: float, stops: Sequence[Rgb]
 ) -> tuple[Points, NDArray[np.uint8]]:
     """What is drawn behind the sand: for Now Playing's plate a soft glow in the gradient's
-    middle colour, GLOW at the centre fading to nothing at GLOW_REACH of the view's height; for the
+    middle color, GLOW at the center fading to nothing at GLOW_REACH of the view's height; for the
     disc its faint disc (DISC_GLOW, violet to cyan) and its thin rim (R15.3)."""
-    rgb = colours(np.array([0.0, 0.5], np.float32), 1.0, stops)[:, :3]
+    rgb = colors(np.array([0.0, 0.5], np.float32), 1.0, stops)[:, :3]
     cyan, middle = rgb[0], rgb[1]
     if where.box is not None:
         reach = GLOW_REACH * view_height
@@ -795,14 +795,14 @@ def splat(plate: Plate, size: tuple[int, int], ratio: float,
           stops: Sequence[Rgb]) -> NDArray[np.uint8]:  # fmt: skip
     """The grains put into an image `size` (in the item's pixels) at the display's pixel `ratio`,
     premultiplied RGBA rows, for Qt Quick's software renderer: each grain a square of whole pixels
-    its kind's size, in its colour, the later over the earlier; the rest transparent."""
+    its kind's size, in its color, the later over the earlier; the rest transparent."""
     width, height = (max(1, math.ceil(v * ratio)) for v in size)
     image = np.zeros((height, width, 4), np.uint8)
     where = plate.place
     sand = plate.sand
     if where is None or not len(sand):
         return image
-    packed = grain_colours(sand.points, sand.kinds, stops)
+    packed = grain_colors(sand.points, sand.kinds, stops)
     pixels = image.view(np.uint32).reshape(height, width)
     sizes = np.array([s for s, _ in GRAINS], np.float32)[sand.kinds % len(GRAINS)]
     sides = np.maximum(1, np.rint(where.grain * sizes * ratio)).astype(np.intp)

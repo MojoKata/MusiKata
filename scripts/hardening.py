@@ -23,11 +23,11 @@ read). The sweeps are those of the review skill (agents/skills/review/SKILL.md, 
   it to be no defect, and it is proposed for dismissal) or `question` (a question issue filed under
   the step); fixed when closed as completed, else closed, and closed whatever the reason when it
   carries `dismiss`;
-- a closed issue labelled `question` is a question answered, never a fix, and is no finding: what
+- a closed issue labeled `question` is a question answered, never a fix, and is no finding: what
   its answer opened is, whether filed below it or as other issues. A question that became the work
   has lost the label and is a finding like any other;
 - a step's or a finding's pull request is the one GitHub links as closing it, merged or open;
-- the gaps and questions are the open issues labelled `gap` or `question` that aren't findings.
+- the gaps and questions are the open issues labeled `gap` or `question` that aren't findings.
 
 With no sweep label on any issue the page has no sweeps, and shows the rest. Only an issue's number,
 title, labels, state and severity reach the page: no body text does.
@@ -230,7 +230,7 @@ def from_issues(issues):
     """(the sweeps, the findings, the gaps and questions) from the issues. The sweeps come in order,
     each with its anchor (its own step) and its steps in order, each step with its findings'
     numbers; an issue below a step, or below one of its parts, is a finding whatever it is titled
-    and however deep, but for a question answered (closed, and labelled `question`)."""
+    and however deep, but for a question answered (closed, and labeled `question`)."""
     names = sorted(
         {lb.removeprefix(SWEEP) for i in issues for lb in i["labels"] if lb.startswith(SWEEP)},
         key=_sweep_key,

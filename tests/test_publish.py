@@ -196,7 +196,7 @@ def _field_test(tmp_path, **env):
 @needs_sh
 def test_field_test_opens_the_release_issue_and_one_under_it_per_environment(tmp_path):
     """publish.sh field-test: the release's issue, then one per environment of
-    scripts/field_test.py, with its checklist, each made a sub-issue of the release's; all labelled
+    scripts/field_test.py, with its checklist, each made a sub-issue of the release's; all labeled
     field-test."""
     r, calls = _field_test(tmp_path)
     assert r.returncode == 0, r.stderr

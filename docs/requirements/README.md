@@ -12,7 +12,7 @@ takes more than a sentence, is in the [architecture](../architecture/README.md);
 done is in [`../process/`](../process/README.md). Mockups live in
 [`../mockups/`](../mockups/README.md).
 
-**How the requirements are organised.** Each section below has a file of its own, R1 to R19. A
+**How the requirements are organized.** Each section below has a file of its own, R1 to R19. A
 section's items are numbered within it: `R3.4` is item 4 of the tags-from-paths section, and
 `R3.6.1` item 1 under R3.6. A reference names an item by its id.
 
@@ -85,7 +85,7 @@ These hold everywhere, and a section that seems to break one is wrong.
 | **R15** | [Mini player](R15-mini-player.md) | The window's small mode, its twelve layouts, its controls |
 | **R16** | [Online lookups](R16-online-lookups.md) | Covers, tags and identifying songs by sound from free online services, when asked; what is sent |
 | **R17** | [Lyrics](R17-lyrics.md) | Where lyrics come from, showing them in step with the song, finding, editing and saving them |
-| **R18** | [Accessibility](R18-accessibility.md) | Screen readers, the keyboard, text size, contrast and colour, motion |
+| **R18** | [Accessibility](R18-accessibility.md) | Screen readers, the keyboard, text size, contrast and color, motion |
 | **R19** | [Equalizer](R19-equalizer.md) | Parametric and graphic presets, built in and the user's own, chosen by genre; Equalizer APO import |
 | **R20** | [Sync](R20-sync/README.md) | Copies of one library on several computers: finding each other, pairing, the log, what moves, conflicts and drifted copies |
 

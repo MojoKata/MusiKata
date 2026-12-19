@@ -185,4 +185,4 @@ def test_closing_saves_nothing_and_options_or_tools_that_dont_exist_are_refused(
     with pytest.raises(ValueError, match="infer"):
         b.open("infer", songs())
     with pytest.raises(ValueError, match="no such option"):
-        b.open("number", songs(), {"colour": "red"})
+        b.open("number", songs(), {"color": "red"})

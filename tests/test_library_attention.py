@@ -1,5 +1,5 @@
 """Needs attention's groups (src/musikata_core/attention.py; R2.8, R5.6, R9.5, A2.6): what each
-group holds, the name-normalising rule, the `.cue` sheet of an album in one file, the covers'
+group holds, the name-normalizing rule, the `.cue` sheet of an album in one file, the covers'
 sizes, Ignore's match, and the merge of an artist's or an album's names; and the columns the scan
 keeps for them, so the groups are found by queries over the index, never a pass over the files.
 
@@ -61,7 +61,7 @@ def test_any_name_has_one_key_whatever_its_case_and_spaces(name):
 
 
 def test_an_albums_name_is_its_album_artists_and_titles_keys_together():
-    """A2.6's normalised pair: two artists' albums of one title are apart; a song with no album
+    """A2.6's normalized pair: two artists' albums of one title are apart; a song with no album
     artist uses its artist (R2.5.2)."""
     pair = attention.album_pair("Glass Harbor", "Lumen Drift", "Someone")
     assert pair == attention.album_pair("glass  harbor", "LUMEN DRIFT", None)

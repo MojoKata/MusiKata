@@ -114,7 +114,7 @@ def test_a_jump_of_the_place_the_clock_didnt_allow_isnt_heard():
     clock.advance(seconds=STEP)
     assert listening.moved(150.0) is None  # a seek nobody said: no more than the slack
     assert listening.heard == STEP + SLACK
-    assert listening.moved(140.0) is None  # backwards: nothing heard
+    assert listening.moved(140.0) is None  # backward: nothing heard
     assert listening.heard == STEP + SLACK
 
 

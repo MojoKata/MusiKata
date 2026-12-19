@@ -500,7 +500,7 @@ def close_bridges(
     updates: Updates | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
-    thread, the waveforms' thread (before the worker processes end), the cover colours' thread
+    thread, the waveforms' thread (before the worker processes end), the cover colors' thread
     (before the index closes), the Edit tags panel's, Album
     art's, the merges', Fix encoding…'s and Infer from path's saves and Organize files' moves
     (stopped before their next file) and threads, the playlists' changes (an export stopped) and the
@@ -511,7 +511,7 @@ def close_bridges(
         controls.close()
     closing("the player: what's playing kept, the playback thread ended")
     player.close()
-    closing("the threads of the waveforms, the cover colours and the tools")
+    closing("the threads of the waveforms, the cover colors and the tools")
     if waveforms is not None:
         waveforms.close()
     if tints is not None:
@@ -723,7 +723,7 @@ def load(
     engine = QQmlApplicationEngine()
     covers = Covers(root, index.read, cache)
     serve(engine, "covers", covers)  # its first image asked for here, on the GUI thread (A1.3)
-    # the covers' colours (R6.2.2), picked off the GUI thread and kept beside their thumbnails
+    # the covers' colors (R6.2.2), picked off the GUI thread and kept beside their thumbnails
     tints = Tints(covers.image, cache)
     tints.set_on(shared.appearance.tint)  # Tint views with the cover's color (R13.8)
     # Now Playing (R11.4), its visualization (R11.4.5) and the analyzer's bands and speed (R11.3.1)
@@ -1254,7 +1254,7 @@ def preferences_of(
     it changes (the player, Now Playing, the tints, the mini player, the library's watching, the
     online lookups' gate, the interface's scale, `zoom`, the covers of what's playing,
     `playing_covers`) and kept in the shared settings.json, each file written on the player's
-    keeping thread (A1.3). Match system follows the system's colour scheme (R6.2); Clear lookup
+    keeping thread (A1.3). Match system follows the system's color scheme (R6.2); Clear lookup
     cache shows and empties `lookup_cache` (R13.10)."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
     missing = not os.path.isdir(root)
@@ -1369,7 +1369,7 @@ def unignored(root: str, folder: str, journal: sync_journal.Journal | None) -> b
 
 
 def system_scheme() -> str:
-    """The system's colour scheme, as Match system follows it (R6.2): "dark", "light" or ""."""
+    """The system's color scheme, as Match system follows it (R6.2): "dark", "light" or ""."""
     scheme = QGuiApplication.styleHints().colorScheme()
     return {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}.get(scheme, "")
 

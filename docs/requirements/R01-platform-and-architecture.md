@@ -39,8 +39,8 @@ R1.4. Distribution:
 R1.4.1. **The `.dmg`'s window.** A `.dmg` opens to a window that shows what to do, with MusiKata's
 icon, an arrow with "Drag" above it, and Applications. Under them, `Fix Mac won't open.txt` is first
 in a row of small icons along the bottom with the license files, its icon a page with a red "!".
-The window is one grey, on which the names read in Light and Dark mode. "Drag" and the arrow are the
-Applications folder's blue, darkened until they reach 3:1 on the grey. Every icon and its name shows
+The window is one gray, on which the names read in Light and Dark mode. "Drag" and the arrow are the
+Applications folder's blue, darkened until they reach 3:1 on the gray. Every icon and its name shows
 whole in the window, also when the user's Finder shows its path bar and status bar. The help file
 says why macOS blocks MusiKata's first start and how to allow it, in words that can be copied: the
 command to run once in Terminal, which is the Homebrew cask's, or **Open Anyway**. The mounted disk
@@ -53,7 +53,7 @@ R1.5. **Local data,** in three places:
   file per computer, R7.9), what was playing (`<computer id>/now-playing.json`, R1.8), ratings that can't go in a file (`ratings.json`, R10.3), Needs attention dismissals
   (`ignored.json`, R2.8), the change history (`history/`, R4.9), and while the library is paired,
   its sync log, song record, claim and the changes set aside (R20.13, R20.14, R20.16, R20.20), the
-  cluster (`sync/cluster.json`: the paired computers, their names, public keys and colours, R20.9,
+  cluster (`sync/cluster.json`: the paired computers, their names, public keys and colors, R20.9,
   R20.12), the listings (`sync/listings.json`: Sync's problems waiting for a choice, each with its
   values, R20.23), the log file of each computer sharing the folder without syncing it
   (`sync/shared/<computer id>.json`, R20.20), the pictures that entries and listings name by hash

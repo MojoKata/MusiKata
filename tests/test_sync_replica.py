@@ -138,7 +138,7 @@ def test_a_change_made_apart_on_both_lands_alike_and_is_listed():
 
 def test_the_values_beside_the_files_reach_the_other_copys_stores():
     """The values kept beside the files are written into the receiving copy's own stores, each
-    kind once (a setting, an exclusion and its inclusion, a smart rule, a colour, a list)."""
+    kind once (a setting, an exclusion and its inclusion, a smart rule, a color, a list)."""
     w = two(5)
     w.value(0, "settings", {"setting": "tags.history_days", "value": 30})
     w.value(0, "exclude", {"path": "Live"})
@@ -150,7 +150,7 @@ def test_the_values_beside_the_files_reach_the_other_copys_stores():
     assert got[merge.SETTING, "tags.history_days"] == 30
     assert got[merge.EXCLUDED, "Live"] is True
     assert got[merge.RULE, "Best.m3u8"] == {"format": 1, "rating": 4}
-    assert got[merge.COLOUR, w.copy(0).computer] == "teal"
+    assert got[merge.COLOR, w.copy(0).computer] == "teal"
     assert got[merge.LIST, "Mix.m3u8"]
     w.value(0, "include", {"path": "Live"})
     w.settle()
@@ -187,12 +187,12 @@ def test_the_values_due_are_those_changed_since_written_of_the_scopes_sync_write
         (merge.SETTING, "x"): 1,
         (merge.DISMISSED, "k"): True,
         (merge.LIST, "p"): [["a", "h"]],
-        (merge.COLOUR, "c"): "red",
+        (merge.COLOR, "c"): "red",
     }
     written = {(merge.SETTING, "x"): 1, (merge.LIST, "p"): [["a", "g"]]}
     assert replica.values_due(landed, written) == {
         (merge.LIST, "p"): [["a", "h"]],
-        (merge.COLOUR, "c"): "red",
+        (merge.COLOR, "c"): "red",
     }
 
 

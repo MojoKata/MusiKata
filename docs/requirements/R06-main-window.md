@@ -5,7 +5,7 @@ R6.1. **Layout.** From left to right: the sidebar (R6.3), the current view with 
 runs the full width along the bottom.
 
 R6.2. **The look.** The goal is a sleek, simple, modern interface: generous spacing, soft
-rounded cards, the album art as the main colour, clear typography and few lines. Dark is the
+rounded cards, the album art as the main color, clear typography and few lines. Dark is the
 design target and the default; light and "Match system" are in ⋮ › Theme. Both themes use the
 design tokens in `Theme.qml`, whose dark values are (the accent's, the gradient's and `progress` in
 Ember, the default of R6.2.3's palettes):
@@ -28,18 +28,18 @@ R6.2.1. **Design point.** The window is designed for a 1920 × 1080 screen with 
 on it; the mockups are drawn at 1280 × 800, the smallest size the layout is checked at.
 
 R6.2.2. Large views (the album page, Now Playing) tint their background with the cover's
-dominant colour.
+dominant color.
 
-R6.2.3. **The colour palettes.** The colours that are MusiKata's own come from the palette chosen in
+R6.2.3. **The color palettes.** The colors that are MusiKata's own come from the palette chosen in
 Settings › Appearance (R13.8), one of seventeen, Ember (yellow, orange, red) by default, then Neon
 (cyan, violet, pink), Ocean, Twilight, Aurora, Forest, Volt, Brass and Sunset; seven of one hue
 each, light to deep, in the rainbow's order: Ruby (red), Tangerine (orange), Citrine (yellow),
 Emerald (green), Cobalt (blue), Iris (indigo) and Amethyst (violet); and Mono. A palette sets, for
 each theme, the visualizations' gradient, the progress, the accent (selection, switches, ticks,
 links, the focus rings, the primary buttons and the words on them) and the Genres tiles' eight
-colours (R9.1), and the colours of MusiKata's icon in its window, the same in both themes. The
-greys, the stars, the states' colours (`ok`, `warn`, `err`), the covers' tints (R6.2.2) and each
-computer's colour in Sync (R20.12) are the same in every palette. A palette chosen recolours the
+colors (R9.1), and the colors of MusiKata's icon in its window, the same in both themes. The
+grays, the stars, the states' colors (`ok`, `warn`, `err`), the covers' tints (R6.2.2) and each
+computer's color in Sync (R20.12) are the same in every palette. A palette chosen recolors the
 window at once. The icon the system shows (the taskbar, the Dock, the installers, the tray) is
 Ember's, whichever palette is chosen.
 
@@ -67,7 +67,7 @@ sit at the left of the sidebar. Full size's pin (R15.2) sits at the header's rig
 platform, left of the window buttons on Linux and Windows.
 
 R6.5. **Now-playing bar.** Left: the cover, title, artist and album, and the song's rating, which
-can be set there (R10.2). Centre: shuffle, previous, play/pause, next and repeat, and under them the
+can be set there (R10.2). Center: shuffle, previous, play/pause, next and repeat, and under them the
 song's waveform as its seek bar (R11.2) with the time played and the length. Right: the sleep
 timer's moon and time left while one runs (R7.10), the queue (R7.2), the volume, the pop-out button
 that turns the window into the mini player (R15.1), and at the far end the **Now Playing**
@@ -152,9 +152,9 @@ key after it in words where it has one, the platform's, as Next (Ctrl+Right), Cm
 each button of the view-mode switch (R6.4) says its mode. That tooltip doesn't repeat the
 control's name, which is what a screen reader says: a selection bar's Play says "Play the songs
 selected, from the first (Enter)", and a fix "Choose the spelling you want for all 415 songs". A
-labelled button or menu entry says what it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
+labeled button or menu entry says what it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
 exactly it acts on, its scope, its key), its tooltip says it rather than a longer label, as Move
-the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6). A labelled
+the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6). A labeled
 control whose word or two says it all has none. Rows, tiles and cards of a list (a click selects
 one, a double click opens it, R6.12.2), sliders, choices drawn with their words (a checkbox, a radio
 button, a switch, a tab) and the window dimmed behind a dialog are exempt.

@@ -110,11 +110,12 @@ Ref = tuple[str, int]  # an entry: its log identity and number
 
 # what a conflict is about, beside a tag's name
 RATING, PLACE, TRASH, FILES, OUTSIDE = "rating", "place", "trash", "files", "outside"
-# the scopes of the values kept beside the files (`Library.values`), each set by its kinds
-SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST = (
+# the scopes of the values kept beside the files (`Library.values`), each set by its kinds;
+# `colour`, British, as the listings already written have it
+SETTING, EXCLUDED, DISMISSED, RULE, COLOR, LIST = (
     "setting", "excluded", "dismissed", "rule", "colour", "list"
 )  # fmt: skip
-SCOPES = frozenset({SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST})
+SCOPES = frozenset({SETTING, EXCLUDED, DISMISSED, RULE, COLOR, LIST})
 _BY_PATH = frozenset({EXCLUDED, RULE, LIST})  # the scopes whose key is a path under the root
 KEEPING = frozenset({logs.TAGS, logs.RATING, logs.MOVE, logs.REPLACE, logs.OUTSIDE})
 CHOICES = frozenset({logs.SETTLE, logs.UNSETTLE})
@@ -134,7 +135,7 @@ _VALUES: dict[str, tuple[str, str, Callable[[Mapping[str, Any]], Any]]] = {
     logs.DISMISS: (DISMISSED, "key", lambda c: True),
     logs.RESTORE: (DISMISSED, "key", lambda c: False),
     logs.RULE: (RULE, "path", lambda c: c.get("rule")),
-    logs.COLOUR: (COLOUR, "computer", lambda c: c.get("colour")),
+    logs.COLOR: (COLOR, "computer", lambda c: c.get("colour")),
 }
 
 
@@ -184,7 +185,7 @@ class File:
 @dataclass(frozen=True)
 class Library:
     """A library: each path's file, and the values kept beside the files by scope and key (a
-    setting, an exclusion, a dismissal, a smart playlist's rule, a member's colour, an ordinary
+    setting, an exclusion, a dismissal, a smart playlist's rule, a member's color, an ordinary
     playlist's list as a tuple of (path, hash) lines)."""
 
     files: Mapping[str, File] = field(default_factory=dict)

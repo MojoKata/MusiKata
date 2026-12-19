@@ -104,7 +104,7 @@ The checks use the demo library, made from a clone of the repository at the tag
 Every environment's sub-issue is made each release, so the whole list is in front of the owner;
 Windows 11 has none, and is tested only by what tier 2 automates in its VM. Go through the
 sub-issue's checklist and tick each box that works. A box that doesn't is a bug: open an issue
-labelled `bug`, link it from the box it leaves unticked, and tell the agent. A box that can't be
+labeled `bug`, link it from the box it leaves unticked, and tell the agent. A box that can't be
 tried there (no USB drive to hand; the update, on a first release) is left unticked with a comment
 saying why. Close the sub-issue when its checklist is done. Any environment, or any box, can be
 deferred: close its issue as not planned, with a comment saying why. The release's issue closes once

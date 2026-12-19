@@ -26,16 +26,16 @@ FRONT = art.FRONT
 
 def jpeg(w=1200, h=1200, components=3, before=b""):
     """A JPEG's header as an encoder writes it: SOI, JFIF's APP0, `before`, then a baseline
-    frame header with its size and colour components (3: YCbCr, 4: CMYK)."""
+    frame header with its size and color components (3: YCbCr, 4: CMYK)."""
     app0 = b"\xff\xe0" + (16).to_bytes(2, "big") + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
     sof = (b"\xff\xc0" + (8 + 3 * components).to_bytes(2, "big") + b"\x08" + h.to_bytes(2, "big")
            + w.to_bytes(2, "big") + bytes([components]) + b"\x01\x11\x00" * components)  # fmt: skip
     return b"\xff\xd8" + app0 + before + sof + b"\xff\xda rest of the scan"
 
 
-def png(w=500, h=500, colour=2, trns=False):
+def png(w=500, h=500, color=2, trns=False):
     out = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + w.to_bytes(4, "big")
-    out += h.to_bytes(4, "big") + bytes([8, colour, 0, 0, 0]) + b"CRC!"
+    out += h.to_bytes(4, "big") + bytes([8, color, 0, 0, 0]) + b"CRC!"
     if trns:
         out += b"\x00\x00\x00\x02tRNS\x00\x00CRC!"
     return out + b"\x00\x00\x00\x04IDATdataCRC!"
@@ -62,15 +62,15 @@ def webp(kind, w=640, h=480, alpha=False):
     [
         (jpeg(1200, 800), art.ImageInfo("jpeg", 1200, 800)),
         (jpeg(600, 600, 4), art.ImageInfo("jpeg", 600, 600, cmyk=True)),
-        (jpeg(300, 200, 1), art.ImageInfo("jpeg", 300, 200)),  # greyscale
+        (jpeg(300, 200, 1), art.ImageInfo("jpeg", 300, 200)),  # grayscale
         # an EXIF block, fill bytes and a restart marker before the frame header
         (
             jpeg(64, 64, before=b"\xff\xe1\x00\x08Exif\x00\x00\xff\xff\xff\xd0"),
             art.ImageInfo("jpeg", 64, 64),
         ),  # fmt: skip
         (png(500, 400), art.ImageInfo("png", 500, 400)),
-        (png(32, 32, colour=6), art.ImageInfo("png", 32, 32, alpha=True)),
-        (png(32, 32, colour=3, trns=True), art.ImageInfo("png", 32, 32, alpha=True)),
+        (png(32, 32, color=6), art.ImageInfo("png", 32, 32, alpha=True)),
+        (png(32, 32, color=3, trns=True), art.ImageInfo("png", 32, 32, alpha=True)),
         (webp("VP8 ", 640, 480), art.ImageInfo("webp", 640, 480)),
         (webp("VP8L", 300, 301, alpha=True), art.ImageInfo("webp", 300, 301, alpha=True)),
         (webp("VP8X", 2000, 1000, alpha=True), art.ImageInfo("webp", 2000, 1000, alpha=True)),

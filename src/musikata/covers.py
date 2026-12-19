@@ -11,7 +11,7 @@ log says which. A thumbnail's cover is found by its name in the album rows, else
 (folders.loose_cover).
 
 A folder's mosaic (R5.8, A2.7) is `image://covers/mosaic/<name>+<name>…`, its pieces' thumbnails by
-name: drawn with QPainter from those thumbnails at the size asked for, each a centre crop in R5.8's
+name: drawn with QPainter from those thumbnails at the size asked for, each a center crop in R5.8's
 layout with a gap between, and kept in the cache under a hash of its pieces' names, which are
 hashes of their covers' paths, sizes and modification times; so a changed cover makes a new
 mosaic, drawn when next shown.
@@ -32,7 +32,7 @@ name its thumbnail is kept under (art.thumb_id of its path, size and modificatio
 changed is a new address.
 
 After each scan the cache is trimmed (A2.7, `trim`): a thumbnail or mosaic that no album or folder
-row points at any more is removed, with the colour and shade kept beside it (R6.2.2, R2.6.1,
+row points at any more is removed, with the color and shade kept beside it (R6.2.2, R2.6.1,
 tints.py), on the scan's thread; a file of any other name is left."""
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ TOP = "top="  # only its top corners rounded, as ROUND's
 WIDE = "wide="  # after ROUND's or TOP's and a "&": the width over the height it is cut to first
 READY = "ready"  # the image `serve` asks a provider for first, on the GUI thread: `pixel()`
 # a cached thumbnail's or mosaic's file: its name (art.thumb_id, mosaic_name), its side, its kind;
-# or its colour (R6.2.2) or the shade its spectrum's bars take (R2.6.1), tints.py
+# or its color (R6.2.2) or the shade its spectrum's bars take (R2.6.1), tints.py
 CACHED = re.compile(r"(m?[0-9a-f]{32})-(?:[0-9]+\.(?:jpg|png)|colour|shade)")
 
 
@@ -83,7 +83,7 @@ def mosaic_name(thumbs: list[str]) -> str:
 
 
 def cached_name(file: str) -> str | None:
-    """The name of the thumbnail or mosaic a file of the cache holds (or its colour or shade,
+    """The name of the thumbnail or mosaic a file of the cache holds (or its color or shade,
     tints.py), from the file's name; None for a file that isn't one (a thumbnail still being
     saved, or anything else)."""
     found = CACHED.fullmatch(file)
@@ -165,7 +165,7 @@ def gap_for(side: int) -> int:
 
 
 def draw_mosaic(pieces: list[QImage], side: int) -> QImage:
-    """A square mosaic `side` pixels wide of up to four pictures in R5.8's layout, each a centre
+    """A square mosaic `side` pixels wide of up to four pictures in R5.8's layout, each a center
     crop with a transparent gap between them; a piece that is empty leaves its place empty, and
     with none to draw the image is empty. Scaling and painting hold the GIL while Qt works (a few
     milliseconds at most), but take no lock a thread waiting on the GIL can hold (coding.md,

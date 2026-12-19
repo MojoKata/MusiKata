@@ -8,7 +8,7 @@ import "."
 // submenu's row, a ›. One that can't act now (`later`: R1.5.2's read-only root, a bridge's note)
 // is faded, never hidden, and says why in its tooltip; chosen only when `later` is "". Its label
 // is a word or two, and its `tip` says what more is worth knowing (what it acts on, its scope),
-// as a tooltip (R6.12). A `heading` is a group's small grey title (M02's LAYOUT), never chosen.
+// as a tooltip (R6.12). A `heading` is a group's small gray title (M02's LAYOUT), never chosen.
 // Its sizes are its menu's.
 MenuItem {
     id: item
@@ -18,7 +18,7 @@ MenuItem {
     property string mark: item.checkable && item.checked ? "check" : ""
     property bool heading: false
     property bool mono: false
-    property color ink: Theme.faint     // the note's colour
+    property color ink: Theme.faint     // the note's color
     property color markInk: Theme.accentHi  // the mark's: an icon that only stands for its action is muted
     property string later: ""
     property string tip: ""             // what its word or two leave out (R6.12); "" for none

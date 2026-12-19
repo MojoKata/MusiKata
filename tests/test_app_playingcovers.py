@@ -73,9 +73,9 @@ def test_reduce_motion_on_leaves_only_the_line():
 # ---------- in the app ----------
 
 
-def png(colour):
+def png(color):
     image = QImage(300, 300, QImage.Format.Format_RGB32)
-    image.fill(QColor(colour))
+    image.fill(QColor(color))
     buf = QBuffer()
     buf.open(QBuffer.OpenModeFlag.WriteOnly)
     image.save(buf, "PNG")
@@ -92,10 +92,10 @@ def shell(tmp_path, qapp):
     env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
     s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine)
     rows, images = [], {}
-    for album, colour in ALBUMS:
+    for album, color in ALBUMS:
         folder = root / "Lumen Drift" / album
         folder.mkdir(parents=True)
-        (folder / "cover.png").write_bytes(png(colour))
+        (folder / "cover.png").write_bytes(png(color))
         images[f"Lumen Drift/{album}"] = [art.Image("cover.png", 1, 1)]
         for t in range(1, 4):
             tags = Tags(title=f"{album} {t}", artist="Lumen Drift", album=album, track=t,

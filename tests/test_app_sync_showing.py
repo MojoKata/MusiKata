@@ -2,12 +2,12 @@
 the tray; #179's S10: A8.19, R20.6, R20.7, R20.8, R20.12, R20.16, R20.18, R20.19, R20.20,
 S06-settings-sync, L39-sync-card): the card's tooltip, tone and progress line for each of the
 folder's states, as a table; each copy's line with how far behind it is, too far behind and its
-colour set; Sending and receiving, the speed limit and the shared folder's rows; the bridge's Pause
-sync, speed limit, Sync here, colour picked, and the folder's calls, over a fake
+color set; Sending and receiving, the speed limit and the shared folder's rows; the bridge's Pause
+sync, speed limit, Sync here, color picked, and the folder's calls, over a fake
 engine; the tray's Pause sync; and the page and the card in the window.
 
 Why: the engine's folder states reach the user only through these words; a state drawn wrong (a
-fill whose card says "Fully synced", a pause forgotten at the next start, a colour picked that
+fill whose card says "Fully synced", a pause forgotten at the next start, a color picked that
 never reaches the log, a shared folder with no way to take it over) is invisible to every test
 of the engine."""
 
@@ -185,17 +185,17 @@ def test_a_copys_line_says_how_far_behind_it_is_and_too_far_behind_in_amber():
     assert sync_app.to_send_text(0) == ""
 
 
-def test_each_copys_colour_is_the_one_set_else_its_orders_and_the_palette_named():
-    """R20.12, A8.19: a colour set by a `colour` entry is the member's on every copy; one with none
-    takes its order's default, the first six in turn; a colour this version doesn't know reads as
+def test_each_copys_color_is_the_one_set_else_its_orders_and_the_palette_named():
+    """R20.12, A8.19: a color set by a `colour` entry is the member's on every copy; one with none
+    takes its order's default, the first six in turn; a color this version doesn't know reads as
     the default; this computer's swatch too."""
-    given = paired(replica.SYNCED, colours=(("desktop", "pink"), ("studio-pc", "tan"),
+    given = paired(replica.SYNCED, colors=(("desktop", "pink"), ("studio-pc", "tan"),
                                             ("laptop", "ultraviolet")))  # fmt: skip
     copies, mine = sync_app.copies_of(given, NOW, ZONE)
-    assert {c["name"]: c["colour"] for c in copies} == {"Desktop": 4, "Laptop": 2, "Media-PC": 3}
+    assert {c["name"]: c["color"] for c in copies} == {"Desktop": 4, "Laptop": 2, "Media-PC": 3}
     assert mine == 7
-    assert sync_app.colour_place("", 7) == 1
-    assert sync_app.COLOURS == ("teal", "blue", "amber", "purple", "pink", "lime", "silver", "tan")
+    assert sync_app.color_place("", 7) == 1
+    assert sync_app.COLORS == ("teal", "blue", "amber", "purple", "pink", "lime", "silver", "tan")
     page = page_of(given, shown(), NOW, ZONE)
     assert page["palette"] == ["Teal", "Blue", "Amber", "Purple", "Pink", "Lime", "Silver", "Tan"]
     assert page["computer"] == "studio-pc"
@@ -281,7 +281,7 @@ def test_the_song_that_stopped_is_the_one_playing_before_another_or_none():
 
 
 class Journal:
-    """What the bridge logs a colour through: each Wrote, and a Logged as the journal's."""
+    """What the bridge logs a color through: each Wrote, and a Logged as the journal's."""
 
     def __init__(self, stopped=""):
         self.logged, self.stopped = [], stopped
@@ -356,28 +356,28 @@ def test_sync_from_here_the_folders_calls_and_the_names_reach_the_engine(bridge)
     assert bridge.runs_paired()
 
 
-def test_a_colour_picked_is_a_colour_entry_of_the_log_naming_the_computer(qapp):
-    """R20.12, A8.19: a colour picked logs a `colour` entry naming the member and the palette's
-    colour, which reaches every copy; nothing while the library isn't paired, for a place outside
+def test_a_color_picked_is_a_color_entry_of_the_log_naming_the_computer(qapp):
+    """R20.12, A8.19: a color picked logs a `colour` entry naming the member and the palette's
+    color, which reaches every copy; nothing while the library isn't paired, for a place outside
     the palette, or without the journal."""
     logged = Journal()
     b = Sync(settings.Sync(on=True), "Studio-PC", Maker(), journal_=logged)
     try:
-        b.setColour("Laptop", 4)  # not paired yet
+        b.setColor("Laptop", 4)  # not paired yet
         b._take(paired(replica.SYNCED))
-        b.setColour("Laptop", 4)
-        b.setColour("laptop", 8)
-        b.setColour("", 1)
+        b.setColor("Laptop", 4)
+        b.setColor("laptop", 8)
+        b.setColor("", 1)
         assert logged.logged == [
-            journal.Wrote(logs.COLOUR, {"computer": "laptop", "colour": "pink"})
+            journal.Wrote(logs.COLOR, {"computer": "laptop", "colour": "pink"})
         ]
         logged.stopped = "the log is full"
-        b.setColour("desktop", 0)  # logged as far as it could be, and said in the App log
+        b.setColor("desktop", 0)  # logged as far as it could be, and said in the App log
     finally:
         b.close()
     none = Sync(settings.Sync(on=True), "Studio-PC", Maker())
     none._take(paired(replica.SYNCED))
-    none.setColour("laptop", 1)  # no journal: nothing
+    none.setColor("laptop", 1)  # no journal: nothing
     none.close()
 
 
@@ -494,7 +494,7 @@ S06_PAUSED = paired(
             a_copy("Laptop", Presence.ONLINE, computer="laptop"),
             a_copy("Media-PC", Presence.ONLINE, computer="media-pc", clock_off=True,
                    offset_ms=3 * 3600_000)],
-    colours=(("desktop", "blue"),),
+    colors=(("desktop", "blue"),),
 )  # fmt: skip
 
 
@@ -502,7 +502,7 @@ S06_PAUSED = paired(
 def test_the_pages_new_rows_draw_and_do_what_they_say(shell, qtbot, qtlog):  # noqa: F811
     """S06, R20.19, R20.20: Sending and receiving paused and running, the speed limit at 5 MB/s,
     and the shared folder, in both themes at the mockups' size and the design point, every text
-    in its box; Pause and Resume, the limit typed, Sync here and a colour picked
+    in its box; Pause and Resume, the limit typed, Sync here and a color picked
     reach the bridge."""
     open_sync(shell, qtbot)
     b = shell.sync
@@ -556,14 +556,14 @@ def test_the_pages_new_rows_draw_and_do_what_they_say(shell, qtbot, qtlog):  # n
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
-def test_the_page_reads_its_new_words_from_the_bridge_and_the_picker_sets_a_colour():
+def test_the_page_reads_its_new_words_from_the_bridge_and_the_picker_sets_a_color():
     """QML only lays out (coding.md, "QML"): the rows' words are the bridge's; a swatch opens the
-    picker, its colours named in their tooltips, the one chosen checked, a click setting the
-    colour through the bridge; the card's line as long as the songs have got."""
+    picker, its colors named in their tooltips, the one chosen checked, a click setting the
+    color through the bridge; the card's line as long as the songs have got."""
     page = tree.qml("SyncPage.qml")
     for word in ("page.shown.sending.line", "page.shown.sending.button", "page.shown.limit.units",
                  "page.shown.limit.text", "page.shown.shared.lead", "page.shown.shared.tip",
-                 "page.shown.palette[choice.index]", "page.sync.setColour(picker.computer",
+                 "page.shown.palette[choice.index]", "page.sync.setColor(picker.computer",
                  "page.sync.setPaused(", "page.sync.setLimit(text)", "page.sync.setLimitUnit(",
                  "page.sync.syncFromHere()", "copyRow.modelData.behind"):  # fmt: skip
         assert word in page, word
@@ -598,7 +598,7 @@ def test_the_cards_line_is_as_long_as_the_songs_have_got_and_its_tooltip_pinned(
 
 def test_the_tours_syncing_screens_draw_what_their_mockups_draw(bridge):  # noqa: F811
     """A1.6, S06, L39: S06 paused at 5 MB/s, Attic-PC too far behind, Garage-PC a newer version,
-    Desktop's colour set; its inset on Den-PC, Synced by Studio-PC with Sync here;
+    Desktop's color set; its inset on Den-PC, Synced by Studio-PC with Sync here;
     L39's card filling from Desktop, its tooltip shown."""
     bridge.go(*tour.sync_shown("S06", NOW), **tour.sync_going("S06"))
     page = bridge.property("pageShown")
@@ -607,7 +607,7 @@ def test_the_tours_syncing_screens_draw_what_their_mockups_draw(bridge):  # noqa
     by = {c["name"]: c for c in page["copies"]}
     assert by["Attic-PC"]["detail"] == sync_app.FAR_TEXT
     assert by["Garage-PC"]["detail"].startswith("Garage-PC has a newer version")
-    assert by["Desktop"]["colour"] == sync_app.COLOURS.index("blue")
+    assert by["Desktop"]["color"] == sync_app.COLORS.index("blue")
     assert bridge.card()["tip"] == "Paused" and bridge.card()["tone"] == "faint"
     bridge.go(*tour.sync_shown("S06-shared", NOW))
     page = bridge.property("pageShown")

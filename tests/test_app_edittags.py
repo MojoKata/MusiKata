@@ -119,7 +119,7 @@ def test_the_covers_chip_says_where_the_songs_art_is_in_a_word_and_how_many_in_i
     assert art_chip(0, 11, False) == {"text": "Missing", "tone": "warn", "tip": "No cover yet"}
 
 
-def test_a_field_shows_what_was_typed_else_what_the_songs_share_and_mixed_in_grey():
+def test_a_field_shows_what_was_typed_else_what_the_songs_share_and_mixed_in_gray():
     """R4.3: a mixed field says "Mixed: keep each song's own"; R2.13: an empty sort name."""
     mixed = edit.Field("title", "", True, (("Neap Tide", 1), ("Moonpull", 1)))
     shown = view_field(mixed, None, False, None)
@@ -168,8 +168,8 @@ def test_the_files_that_failed_are_listed_by_name_and_folder_with_why():
     ]
     assert edittags.failed_text(1) == "1 file wasn't saved"
     assert edittags.failed_text(3) == "3 files weren't saved"
-    cancelled = Outcome(saved=[1, 2, 3], cancelled=True, left=[Job("a", {}), Job("b", {})])
-    assert saved_text(cancelled) == "Saved 3 of 5 files: canceled before the rest"
+    canceled = Outcome(saved=[1, 2, 3], canceled=True, left=[Job("a", {}), Job("b", {})])
+    assert saved_text(canceled) == "Saved 3 of 5 files: canceled before the rest"
 
 
 # ---------- the bridge, over real files ----------
@@ -515,7 +515,7 @@ def written(job):
 
 
 def test_more_than_a_few_files_show_progress_and_cancel_stops_between_files(tmp_path, qtbot, qapp):
-    """R4.7: progress for more than a few files; cancellable between files."""
+    """R4.7: progress for more than a few files; cancelable between files."""
     index = db.Index(str(tmp_path / "musikata.db"))
     fill(index, [{"path": f"A/{n:02d}.flac", "album": "A"} for n in range(12)])
     ids = [r[0] for r in index.read().execute("SELECT id FROM song ORDER BY path")]

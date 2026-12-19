@@ -1,5 +1,5 @@
 """Watching the root (src/musikata_core/watch.py; A2.4, R2.4): changes gathered for a second
-before their rescan, files still being written looked at again, MusiKata's own writes recognised by
+before their rescan, files still being written looked at again, MusiKata's own writes recognized by
 path and time, and the watcher over the system's watch (inotify's own on Linux, QFileSystemWatcher
 elsewhere), which stops and says why when the system refuses a folder.
 

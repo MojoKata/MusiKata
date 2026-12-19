@@ -101,7 +101,7 @@ def test_nothing_found_or_nothing_fetched_says_why_in_r16_7s_words():
     assert covers.releases(c, ASKED).failure.kind == http.OFFLINE
 
 
-def test_lookups_off_or_cancelled_send_nothing_more():
+def test_lookups_off_or_canceled_send_nothing_more():
     clock = FakeClock()
     net = Recorded(SEARCH, ONE, NONE_ELSE)
     asked = []
@@ -119,7 +119,7 @@ def test_lookups_off_or_cancelled_send_nothing_more():
             cancel.set()
 
     got = covers.releases(c, ASKED, cancel, stop)
-    assert got.failure.kind == http.CANCELLED and len(net.urls) == 1
+    assert got.failure.kind == http.CANCELED and len(net.urls) == 1
 
 
 def test_a_releases_front_cover_is_found_and_one_with_none_is_nothing_found():

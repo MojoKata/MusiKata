@@ -68,7 +68,7 @@ The repository's GitHub Pages site, https://mojokata.github.io/MusiKata/, is bui
   while it carries `refine`, `dismiss` or `question`; fixed; closed); the coverage and findings by
   area; each area's mutation testing, from its latest record in `docs/hardening/mutation/`, marked
   "baseline, changed since" when a module has changed since that record or isn't in it; and the open
-  issues labelled `gap` or `question` that aren't findings. Only an issue's number, title, labels,
+  issues labeled `gap` or `question` that aren't findings. Only an issue's number, title, labels,
   state and severity reach the page; its body text doesn't.
 - **Screenshots** (`screenshots/index.html`): the Linux tour (A1.6), `master`'s under
   `screenshots/master/`, replaced by each push, and each release's under `screenshots/<version>/`,
@@ -137,7 +137,7 @@ around 5 minutes, it may come down to 6.
   the excess (the wall time less that wait is within): the runners' queue isn't ours to fix, and the
   warning says so; a pattern of such waits is raised all the same. A job that never got a runner
   (none named, no step run) waited all its time, even one GitHub shows started and then
-  cancelled: the table says "cancelled, no runner".
+  canceled: the table says "cancelled, no runner".
 - **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
   runs), or run ids, prints the same table for each run and a line per run: its wall time, its
   verdict, its slowest job, its longest wait and its two gauges. It goes through `gh api`, as the

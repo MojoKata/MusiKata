@@ -1,5 +1,5 @@
 """MusiKata's areas, the same as the repository's `area:` labels: which code and which test files
-each holds. Coverage is totalled and floored by area (scripts/coverage_report.py), mutation runs are
+each holds. Coverage is totaled and floored by area (scripts/coverage_report.py), mutation runs are
 planned and recorded by area (scripts/mutate.py), and a review's steps are its areas
 (docs/process/testing.md). tests/test_areas.py holds every module, script and test file to exactly
 one area.

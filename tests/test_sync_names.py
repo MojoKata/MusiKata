@@ -472,7 +472,7 @@ class Crash(BaseException):
 
 
 class FakeFs:
-    """A probe's folder on a filesystem of `rule`'s behaviour, as each system answers: Windows'
+    """A probe's folder on a filesystem of `rule`'s behavior, as each system answers: Windows'
     `a:b` a stream of `a`, a trailing dot or space dropped, a device name opened as the device,
     a backslash a folder that isn't there; lengths refused as too long."""
 

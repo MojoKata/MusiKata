@@ -37,7 +37,7 @@ Item {
     property var removing: null  // Move to trash (R2.11): the ⋯ menu's, a row's, and Delete's
     property var lyrics: null  // Find lyrics (R17.4), the ⋯ menu's
     property var dragging: null  // a song dragged: the selection when it is in it (R6.10)
-    property var tints: null  // the cover's colour, which Main tints the page with (R6.2.2)
+    property var tints: null  // the cover's color, which Main tints the page with (R6.2.2)
     readonly property string tint: page.tints !== null ? (page.tints.revision, page.tints.of(page.album.cover)) : ""
     readonly property color shade: page.tint !== "" ? page.tint : Theme.bg
     readonly property var album: library.album

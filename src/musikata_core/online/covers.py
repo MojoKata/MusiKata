@@ -128,7 +128,7 @@ def releases(
         _told(told, f"Checking release {n:,} of {len(found.value):,}…")
         got = musicbrainz.release(client, f.id, cancel)
         if got.failure is not None:
-            if got.failure.kind in (http.CANCELLED, http.OFF):
+            if got.failure.kind in (http.CANCELED, http.OFF):
                 return http.Result(failure=got.failure)
             log.info("the release %s couldn't be fetched (%s): passed by", f.id, got.failure.kind)
             last = got.failure
@@ -170,7 +170,7 @@ class Best:
 
 def gives_up(failure: http.Failure) -> bool:
     """Whether a failure ends the album's lookup, rather than passing to the next release: no
-    network, no answer, lookups off or cancelled."""
+    network, no answer, lookups off or canceled."""
     return failure.kind not in (http.NOT_FOUND, http.BROKEN, http.REFUSED)
 
 

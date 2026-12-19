@@ -1,7 +1,7 @@
 """Brief labels, and tooltips that carry the rest (R6.12, #148 items 1 and 5): an icon alone says
 in its tooltip what a click does, with its key in words where it has one ("Next (Ctrl+Right)", Cmd
 on macOS); a button's or a menu entry's label is a word or two, three at most, and what more is
-worth knowing (what it acts on, its scope, its key) is in its tooltip; a labelled control whose
+worth knowing (what it acts on, its scope, its key) is in its tooltip; a labeled control whose
 words say it all has none. Read from the QML source, as the menus' look is (test_app_menus.py): an
 item's tooltip is a popup, which a test doesn't reach (tests/tree.py).
 
@@ -121,7 +121,7 @@ NO_TIP = {
         "MiniPlayer.qml:miniPlayer",
         "MiniPlayer.qml:miniCard",
     },
-    # a labelled button or link whose word or two say all a click does ("Stop", "Choose file…",
+    # a labeled button or link whose word or two say all a click does ("Stop", "Choose file…",
     # "More fields", "12 more files"), with no key of its own
     "words": {
         "AlbumArtDialog.qml:stopFinding",
@@ -343,7 +343,7 @@ MOST_WORDS = 3
 # what draws a button's or a menu entry's label, by the binding that holds it; a choice drawn with
 # its words (Chip, Radio, Check, ArtOption, a switch) is exempt, as R6.12 says, and so is a link
 # or a text a click acts on only when it isn't one of these (a crumb, a row's name)
-LABELLED = {
+LABELED = {
     "Btn": "label",
     "Button": "label",  # a file's own button (EqualizerPanel's, SettingsDialog's)
     "BarAction": "label",  # the selection bar's
@@ -386,7 +386,7 @@ def qml_labels():
     """(`File.qml:line`, label) of each label written in the QML of a button or a menu entry."""
     for file, found in files():
         for obj in found:
-            name = LABELLED.get(obj.type)
+            name = LABELED.get(obj.type)
             if name is None or obj.component:
                 continue
             for text in binding(obj.own, name):

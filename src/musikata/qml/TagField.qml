@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import "."
 
 // One field of the Edit tags panel (L03-songs-bulk-edit): its label, and the text the songs share or
-// what was typed. A mixed field (R4.3) holds nothing and says "Mixed: keep each song's own" in grey;
+// what was typed. A mixed field (R4.3) holds nothing and says "Mixed: keep each song's own" in gray;
 // its ▾ lists the values in use, each with how many songs have it, and picking one sets it on all. A
 // field changed from what the files hold is outlined in the accent with a dot at its end (R4.4); one
 // whose text can't be written, in red, saying why in its tooltip. Artist, Album artist, Album and

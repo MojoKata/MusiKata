@@ -170,7 +170,7 @@ def _png(data: bytes) -> ImageInfo | None:
     if not width or not height:
         return None
     alpha = data[25] in (4, 6)
-    pos = 33  # after IHDR: a tRNS chunk before the image data makes a colour transparent
+    pos = 33  # after IHDR: a tRNS chunk before the image data makes a color transparent
     while not alpha and pos + 8 <= len(data):
         size, chunk = int.from_bytes(data[pos : pos + 4], "big"), data[pos + 4 : pos + 8]
         if chunk in (b"IDAT", b"IEND"):

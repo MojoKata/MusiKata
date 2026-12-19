@@ -692,7 +692,7 @@ def test_a_member_is_its_id_name_key_introducer_and_order():
 
 
 def test_the_order_is_the_foundings_then_the_introductions_by_time_and_fingerprint():
-    """A8.19: a computer's default colour never changes: removed members keep their places, and a
+    """A8.19: a computer's default color never changes: removed members keep their places, and a
     key replaced keeps its computer's."""
     records = held(
         intro("A", "D", T + 3),
@@ -1149,12 +1149,12 @@ def test_a_later_versions_record_kinds_are_written_back_as_read():
     """A2.10 (the review of S3, finding 12): a record of a kind this version doesn't know was
     dropped at its next write; it is kept as read, written back, and never used."""
     doc = a_file()
-    colour = {"kind": "colour", "computer": ID["B"], "colour": "#aa3355", "signature": "00" * 64}
-    doc["records"].append(colour)
+    color = {"kind": "colour", "computer": ID["B"], "colour": "#aa3355", "signature": "00" * 64}
+    doc["records"].append(color)
     kept = cluster.from_file(doc)
-    assert kept.later == (colour,) and not kept.problems
+    assert kept.later == (color,) and not kept.problems
     again = cluster.to_file(kept)
-    assert again["records"][-1] == colour and cluster.from_file(again).later == (colour,)
+    assert again["records"][-1] == color and cluster.from_file(again).later == (color,)
     jsonschema.validate(json.loads(json.dumps(again)), schema())
     assert who(cluster.from_file(again).records) == who(kept.records)
 
@@ -2033,7 +2033,7 @@ def a_chain(n, first="B"):
 
 
 def test_a_chain_sent_last_first_is_checked_once_a_record(monkeypatch):
-    """Each pass over what waited rescanned it all: n squared checks for a chain sent backwards."""
+    """Each pass over what waited rescanned it all: n squared checks for a chain sent backward."""
     chain, _ = a_chain(150)
     records = held(intro("A", "B"))
     calls = counting(monkeypatch, cluster, "check")

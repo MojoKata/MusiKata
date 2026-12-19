@@ -3,12 +3,12 @@ pitch classes and the figure they pick, held a quarter of a second and kept thro
 clear pitch, or the figures taking turns with Cycle pattern checked (R11.6.5); the plate's modes and
 their fields, rimless or in a disc; where the plate is drawn and how many grains it holds; the sand
 gathering on the still lines, looser when loud, kicked on a beat, sliding from one figure to the
-next at any frame rate; the triangles and pixels of a frame, coloured round the centre; and what a
+next at any frame rate; the triangles and pixels of a frame, colored round the center; and what a
 frame costs.
 
 Why: what R11.6 promises the user sees is this arithmetic. A figure that flickers with every note
 or changes on a drum, sand that jumps, looks different at 30 frames a second, or never settles,
-grains coloured with a seam, or a frame that takes most of 16 ms would each show something that
+grains colored with a seam, or a frame that takes most of 16 ms would each show something that
 isn't the music's (A5.2)."""
 
 import math
@@ -460,19 +460,19 @@ def test_the_tours_moment_of_music_heard_is_the_figure_shaken_looser():
 # ---------- a frame ----------
 
 
-def test_a_grains_colour_runs_from_the_top_to_the_foot_alike_on_both_sides():
+def test_a_grains_color_runs_from_the_top_to_the_foot_alike_on_both_sides():
     points = np.array([[0, -1], [1, 0], [-1, 0], [0, 1], [0.7, 0.7], [-0.7, 0.7]], np.float32)
     kinds = np.full(6, 1, np.intp)  # the brightest kind
-    rgba = cymatic.rgba_of(cymatic.grain_colours(points, kinds, STOPS))
+    rgba = cymatic.rgba_of(cymatic.grain_colors(points, kinds, STOPS))
     alpha = cymatic.GRAINS[1][1]
     assert rgba[0].tolist() == [round(c * alpha) for c in STOPS[0]] + [round(alpha * 255)]
     assert rgba[1].tolist() == rgba[2].tolist()  # mirrored left and right
     assert rgba[4].tolist() == rgba[5].tolist()
     assert abs(int(rgba[3][0]) - round(STOPS[2][0] * alpha)) <= 3  # the foot: the end's
     assert rgba[1][2] > rgba[0][2] - 60  # the sides: the middle's violet
-    dim = cymatic.rgba_of(cymatic.grain_colours(points[:1], np.zeros(1, np.intp), STOPS))
+    dim = cymatic.rgba_of(cymatic.grain_colors(points[:1], np.zeros(1, np.intp), STOPS))
     assert dim[0][3] == round(cymatic.GRAINS[0][1] * 255)  # each kind its brightness
-    assert cymatic.grain_colours(
+    assert cymatic.grain_colors(
         np.zeros((0, 2), np.float32), np.zeros(0, np.intp), STOPS
     ).shape == (0,)
 
@@ -490,7 +490,7 @@ def test_each_grain_is_a_square_of_its_kinds_size_at_its_place_on_the_plate():
         assert square["x"].max() == pytest.approx(cx + side / 2)
         assert square["y"].min() == pytest.approx(cy - side / 2)
         assert square["y"].max() == pytest.approx(cy + side / 2)
-        assert len({tuple(c) for c in square["rgba"].tolist()}) == 1  # one colour a grain
+        assert len({tuple(c) for c in square["rgba"].tolist()}) == 1  # one color a grain
     assert len(cymatic.grain_vertices(np.zeros((0, 2), np.float32), kinds[:0], where, STOPS)) == 0
 
 
@@ -499,10 +499,10 @@ def test_a_frame_is_the_plates_glow_then_every_grain_premultiplied():
     out = cymatic.vertices(plate, 200.0, STOPS)
     glow = 3 * cymatic.STEPS_ROUND
     assert len(out) == glow + 6 * len(plate.sand)
-    centre = out[0]
-    assert (centre["x"], centre["y"]) == (160.0, 100.0)
-    assert centre["rgba"][3] == round(cymatic.GLOW * 255)
-    assert centre["rgba"][0] <= centre["rgba"][3]  # premultiplied
+    center = out[0]
+    assert (center["x"], center["y"]) == (160.0, 100.0)
+    assert center["rgba"][3] == round(cymatic.GLOW * 255)
+    assert center["rgba"][0] <= center["rgba"][3]  # premultiplied
     assert out[1]["rgba"].tolist() == [0, 0, 0, 0]  # faded to nothing at its edge
     assert len(cymatic.vertices(cymatic.Plate(), 200.0, STOPS)) == 0  # no place: nothing
 
@@ -531,7 +531,7 @@ def test_splatted_for_the_software_renderer_each_grain_sets_its_pixels():
     assert image.shape == (10, 10, 4)
     lit = np.argwhere(image[..., 3] > 0).tolist()
     assert lit == [[1, 5], [9, 5]]  # one pixel each, at (5, 1) and (5, 9)
-    expected = cymatic.rgba_of(cymatic.grain_colours(plate.sand.points, plate.sand.kinds, STOPS))
+    expected = cymatic.rgba_of(cymatic.grain_colors(plate.sand.points, plate.sand.kinds, STOPS))
     assert image[1, 5].tolist() == expected[0].tolist()
     double = cymatic.splat(plate, (10, 10), 2.0, STOPS)  # the display's pixels twice as many
     assert double.shape == (20, 20, 4) and int((double[..., 3] > 0).sum()) == 8

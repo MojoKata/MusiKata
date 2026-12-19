@@ -33,7 +33,7 @@ into the record but where a save changed a path while it ran (`rows_merged`); th
 aside are kept (`aside.json`); what the batch still waits for is handed to the transfers, and a
 file fetched whole makes the next batch. A batch that made a file change writes Change history's
 "From Laptop: …" (`journal.received_entry`). **The values kept beside the files** (a setting, an
-exclusion, an ordinary playlist's list, a smart one's rule, a computer's colour) are written into
+exclusion, an ordinary playlist's list, a smart one's rule, a computer's color) are written into
 this copy's own stores by the batch (`Values`), never logged again; the record keeps those
 written (`values` in record.json), so a crash between writes them again, and only what changed
 since is written. Dismissals are #180's.
@@ -92,7 +92,7 @@ BASE_FORMAT = 1  # base.json's
 FILL, BACK = "fill", "back"  # why a snapshot is wanted: a first fill, or compared back in
 VALUES = "values"  # record.json's field: the values this copy's stores were last given
 VALUED = "valued"  # record.json's field: this copy's own log, its values counted to here
-WRITTEN = frozenset({merge.SETTING, merge.EXCLUDED, merge.RULE, merge.COLOUR, merge.LIST})
+WRITTEN = frozenset({merge.SETTING, merge.EXCLUDED, merge.RULE, merge.COLOR, merge.LIST})
 
 Item = wire.Message | wire.Data
 Link = Hashable
@@ -206,7 +206,7 @@ def own_values(
     entries: Iterable[logs.Entry], identity: str, after: int
 ) -> tuple[dict[tuple[str, str], Any], int]:
     """The values this copy's own saves put in its stores (its log's entries past `after`, in
-    order: a setting, an exclusion, a rule, a colour, a list), and the last of its entries seen:
+    order: a setting, an exclusion, a rule, a color, a list), and the last of its entries seen:
     its stores hold them, whatever lands, until a batch writes another."""
     out: dict[tuple[str, str], Any] = {}
     last = after

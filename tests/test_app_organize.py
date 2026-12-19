@@ -122,8 +122,8 @@ def test_the_message_says_what_moved_what_didnt_and_the_playlists_updated():
     assert done_text(failed, Followed()) == (
         "Moved 1 of 3 files: b.wav it can't be written, and 1 more"
     )
-    cancelled = Outcome(saved=[1], cancelled=True, left=[job])
-    assert done_text(cancelled, Followed()) == "Moved 1 of 2 files: canceled before the rest"
+    canceled = Outcome(saved=[1], canceled=True, left=[job])
+    assert done_text(canceled, Followed()) == "Moved 1 of 2 files: canceled before the rest"
     assert done_text(ok, Followed(failed=["the library"])) == (
         "Moved 2 files; the library will follow at the next scan"
     )

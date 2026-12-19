@@ -356,7 +356,7 @@
           "type": "integer",
           "minimum": 80,
           "maximum": 200,
-          "description": "Text size in per cent (R13.8): its steps are 80, 90, 100, 110, 125, 150, 175 and 200; one between them (an older version's 120) is read as the nearest"
+          "description": "Text size in percent (R13.8): its steps are 80, 90, 100, 110, 125, 150, 175 and 200; one between them (an older version's 120) is read as the nearest"
         },
         "reduce_motion": {
           "enum": [

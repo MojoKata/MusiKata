@@ -221,31 +221,31 @@ def test_the_mini_players_ten_bars_stand_side_by_side_a_quiet_one_a_dot():
     assert rects[:, 1].tolist() == [20, 12, 0]
 
 
-def test_each_of_the_mini_players_bars_is_its_colour_along_the_gradient():
+def test_each_of_the_mini_players_bars_is_its_color_along_the_gradient():
     stops = [QColor("#22d3ee"), QColor("#a78bfa"), QColor("#f472b6")]
-    colours = spectrumitem.bar_colours(10, stops)
-    assert tuple(colours[0]) == (0x22, 0xD3, 0xEE, 255) and tuple(colours[-1]) == (
+    colors = spectrumitem.bar_colors(10, stops)
+    assert tuple(colors[0]) == (0x22, 0xD3, 0xEE, 255) and tuple(colors[-1]) == (
         0xF4,
         0x72,
         0xB6,
         255,
     )
-    assert spectrumitem.bar_colours(3, []).shape == (3, 4)
+    assert spectrumitem.bar_colors(3, []).shape == (3, 4)
     rects = spectrumitem.bar_rects(np.array([0.0, 1.0], np.float32), 13, 24, 0, 2, 0)
     v = spectrumitem.bar_vertices(
         rects, 24, np.array([[255, 0, 0, 255], [0, 0, 255, 128]], np.uint8)
     )
     assert len(v) == 6  # the quiet bar, of no height, has none
-    assert all(tuple(c) == (0, 0, 128, 128) for c in v["rgba"])  # its own colour, premultiplied
+    assert all(tuple(c) == (0, 0, 128, 128) for c in v["rgba"])  # its own color, premultiplied
 
 
-def test_the_ten_bars_shaped_in_qml_are_drawn_in_their_colours(view, qtbot):
+def test_the_ten_bars_shaped_in_qml_are_drawn_in_their_colors(view, qtbot):
     player = Playing()
     view.engine().rootContext().setContextProperty("thePlayer", player)
     qml = (
         "import QtQuick\nimport MusiKata\nRectangle { width: 80; height: 40; color: '#12151b'\n"
         "  CoverSpectrum { objectName: 's'; x: 10; y: 8; width: 48; height: 24; bars: 10; pad: 0;"
-        " gap: 2; least: 4; colours: ['#22d3ee', '#a78bfa', '#f472b6']; player: thePlayer } }"
+        " gap: 2; least: 4; colors: ['#22d3ee', '#a78bfa', '#f472b6']; player: thePlayer } }"
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
@@ -253,13 +253,13 @@ def test_the_ten_bars_shaped_in_qml_are_drawn_in_their_colours(view, qtbot):
     item = view.rootObject().findChild(spectrumitem.CoverSpectrum, "s")
     assert item.property("bars") == 10 and len(item.property("levels")) == 10
     assert (item.property("pad"), item.property("gap"), item.property("least")) == (0, 2, 4)
-    assert [c.name() for c in item.property("colours")] == ["#22d3ee", "#a78bfa", "#f472b6"]
+    assert [c.name() for c in item.property("colors")] == ["#22d3ee", "#a78bfa", "#f472b6"]
     image = view.grabWindow()
     assert len(item._software) == spectrumitem.SOFTWARE_NODES  # the ten and empty ones
     assert image.pixelColor(10 + 1, 8 + 22).name() == "#22d3ee"  # the first dot, cyan
     assert image.pixelColor(10 + 45 + 1, 8 + 22).name() == "#f472b6"  # the last, pink
     item.setProperty("bars", 10)  # the same: nothing
-    item.setProperty("colours", ["#22d3ee", "#a78bfa", "#f472b6"])
+    item.setProperty("colors", ["#22d3ee", "#a78bfa", "#f472b6"])
 
 
 # ---------- over the cover of what's playing and the mini player's Cover (R2.6.1, R15.3) ----------
@@ -267,18 +267,18 @@ def test_the_ten_bars_shaped_in_qml_are_drawn_in_their_colours(view, qtbot):
 
 def test_shaded_bars_are_their_shade_each_over_a_halo_a_pixel_wide_in_the_other():
     rects = spectrumitem.bar_rects(np.array([0.0, 0.5], np.float32), 40, 20, pad=2, gap=2)
-    quads, colours = spectrumitem.shaded(rects, "white")
-    assert quads.shape == (4, 4) and colours.shape == (4, 4)
+    quads, colors = spectrumitem.shaded(rects, "white")
+    assert quads.shape == (4, 4) and colors.shape == (4, 4)
     assert quads[0].tolist() == [0, 0, 0, 0]  # the quiet bar, of no height, has no halo
     halo, bar = quads[2].tolist(), quads[3].tolist()
     assert bar == rects[1].tolist()
     assert halo == [bar[0] - 1, bar[1] - 1, bar[2] + 2, bar[3] + 2]  # a pixel round it
     ink, other = round(spectrumitem.INK_ALPHA * 255), round(spectrumitem.HALO_ALPHA * 255)
-    assert colours[1::2].tolist() == [[255, 255, 255, ink]] * 2  # white at about 75 %
-    assert colours[0::2].tolist() == [[0, 0, 0, other]] * 2  # a faint black halo
+    assert colors[1::2].tolist() == [[255, 255, 255, ink]] * 2  # white at about 75 %
+    assert colors[0::2].tolist() == [[0, 0, 0, other]] * 2  # a faint black halo
     _, dark = spectrumitem.shaded(rects, "black")
     assert dark[1].tolist() == [0, 0, 0, ink] and dark[0].tolist() == [255, 255, 255, other]
-    v = spectrumitem.bar_vertices(quads, 20, colours)
+    v = spectrumitem.bar_vertices(quads, 20, colors)
     assert len(v) == 2 * 6  # the halo and the bar of the bar standing; none of the quiet one
 
 
