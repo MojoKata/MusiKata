@@ -1,9 +1,9 @@
 """The colour palettes (R6.2.3, Settings › Appearance › Colour palette, R13.8): for each, the
 colours MusiKata draws with that are its own, in the dark theme and the light: the visualizations'
 gradient (`cyan`, `accent`, `pink`, named for Neon's), the progress, the accent's shades (links,
-what is behind a selection, the primary buttons) and the Genres tiles' eight (R9.1); and its icon's
-three, the same in both themes. The greys, the states' colours, the stars and the covers' tints are
-no palette's: they stay Theme.qml's.
+what is behind a selection, the primary buttons and the words on them) and the Genres tiles' eight
+(R9.1); and its icon's three, the same in both themes. The greys, the states' colours, the stars and
+the covers' tints are no palette's: they stay Theme.qml's.
 
 Plain data: `of` gives a palette as Theme.qml takes it (its `palette`), `cards` the picker's cards.
 The colours were worked out from each palette's three and its progress, darker for the light theme,
@@ -16,9 +16,11 @@ from typing import Any
 
 from musikata_core import settings
 
-# each theme's colours, in this order, then its Genres tiles' eight
+# each theme's colours, in this order (the last, the words on the primary buttons, one for both
+# themes), then its Genres tiles' eight
 TOKENS = (
     "cyan", "accent", "pink", "progress", "accentHi", "accentSoft", "sel", "primaryA", "primaryB",
+    "primaryInk",
 )  # fmt: skip
 
 
@@ -26,9 +28,12 @@ def _colours(text: str) -> list[str]:
     return [f"#{c}" for c in text.split()]
 
 
-def _palette(icon: str, dark: str, dark_tiles: str, light: str, light_tiles: str) -> dict[str, Any]:
+def _palette(
+    icon: str, dark: str, dark_tiles: str, light: str, light_tiles: str, ink: str = "ffffff"
+) -> dict[str, Any]:
     def look(colours: str, tiles: str) -> dict[str, Any]:
-        return {**dict(zip(TOKENS, _colours(colours), strict=True)), "tiles": _colours(tiles)}
+        own = zip(TOKENS, _colours(f"{colours} {ink}"), strict=True)
+        return {**dict(own), "tiles": _colours(tiles)}
 
     return {
         "dark": look(dark, dark_tiles),
@@ -37,7 +42,8 @@ def _palette(icon: str, dark: str, dark_tiles: str, light: str, light_tiles: str
     }
 
 
-# each: its icon's three; the dark theme's TOKENS and tiles; the light theme's
+# each: its icon's three; the dark theme's TOKENS and tiles; the light theme's; and the words on its
+# primary buttons where white can't be read on them (a yellow's)
 _PALETTES = {
     "ember": _palette(
         "e3bc26 fb8a45 e23d4f",
@@ -60,26 +66,12 @@ _PALETTES = {
         "009a8e 176dbe 6f6ee8 0e8c7c 01569d d8eaff d0e5ff 0059a2 0d67b7",
         "10ada0 207fdb 5b53d9 008750 9f74d6 c0a54f d55f48 083fc1",
     ),
-    "cobalt": _palette(
-        "7ac8ff 3390ff 3a48f5",
-        "8fd0ff 3390ff 3a48f5 8fd0ff 8bbdfe 102e53 102e53 0157ad 0565c6",
-        "8fd0ff 3390ff 3a48f5 17b3b0 9a6bff ecd8ae 6ff0b4 e07dff",
-        "5191bd 006ad2 3a48f5 4483af 0153a6 d9eaff d2e5fe 0157ad 0565c6",
-        "53a1d6 006bd3 2a00e1 058987 7a3ce1 c6a24f 01bf80 b849d9",
-    ),
     "twilight": _palette(
         "2f8dff 7d6cff dc7bff",
         "2f8dff 7d6cff dc7bff 6ea8ff b1b1fd 2a2752 2a2752 563bcc 634cdd",
         "2f8dff 7d6cff dc7bff ff6f9f 2cc3cf 9a2ff0 ffb08c c3ceff",
         "2a89fb 6853e4 b252d3 457dd1 5539ca e4e5ff dfe0ff 563bcc 634cdd",
         "0269d1 603fe3 b547d9 d73977 0c96a0 7905c3 d17f58 8c9ae4",
-    ),
-    "amethyst": _palette(
-        "dcaff8 bb66ff 6d3cf0",
-        "ecd0ff bb66ff 6d3cf0 dcb0ff d3a5ff 38224b 38224b 8223bf 9137d0",
-        "ecd0ff bb66ff 6d3cf0 f04fc0 ff9cb4 7f9bff b02a68 d8b48c",
-        "b06ddd 963dd5 6d3cf0 ae4deb 7e1dba efe1ff ecdbff 8223bf 9137d0",
-        "c095dc 9930de 5604cf c9009b d36b87 5871dc 8f004e ba823c",
     ),
     "aurora": _palette(
         "6bd493 2cc8bb a07cf5",
@@ -116,6 +108,56 @@ _PALETTES = {
         "8877fb b83d7b b16d00 b16d00 9b1f63 ffdeea ffd6e6 a02467 b13675",
         "6a50e0 cb4087 d28200 d93329 caaf54 8707b0 2779c8 8f0443",
     ),
+    "ruby": _palette(
+        "ffa3ad f22c4e a80d3a",
+        "ffa3ad f22c4e a80d3a ffa3ad ffabb4 4d1b1e 4d1b1e df0840 f22c4e",
+        "ffa3ad f22c4e a80d3a ff8a3d d85ad0 f3dcc0 7a6ad8 5fb7a8",
+        "ff7d8e f22c4e a80d3a f87788 990128 ffdfdf ffd8d8 df0840 f22c4e",
+        "d2727f bf0735 81032a cc620c b421ae d6a058 5d45bc 009281",
+    ),
+    "tangerine": _palette(
+        "f4b474 ff7a14 c44300",
+        "ffc48a ff7a14 c44300 ffc48a fea97a 4b2003 4b2003 d26100 e86d09",
+        "ffc48a ff7a14 c44300 ffe14d e0447a 4fb3a0 8a7fd6 93a832",
+        "ee9435 db6500 c44300 e38a27 944303 fee1d2 ffdac7 d26100 e86d09",
+        "cf9151 c55b04 953202 c8ac01 ba0859 0a8d7a 695ab6 6f8100",
+    ),
+    "citrine": _palette(
+        "cfc26b debf0c dd9a00",
+        "fff3a0 ffdd1f dd9a00 fff3a0 ffe96b 372d00 372d00 efc70f ffdd1f",
+        "fff3a0 ffdd1f dd9a00 a8c93a f0743a 4fb7a6 d25c86 7f93dd",
+        "d1a301 ad8104 b47d00 c49a0e 8b6701 f0e9c7 ede4ba efc70f ffdd1f",
+        "c8bb5f c4a907 a97505 7f9b08 c34e07 0c8f7f b03064 5a6dbb",
+        ink="2a2000",
+    ),
+    "emerald": _palette(
+        "7bd29a 1fc46a 047a48",
+        "9df5bb 1fc46a 047a48 9df5bb 4be084 02381a 02381a 06934d 01a556",
+        "9df5bb 1fc46a 047a48 c3e04a 2bc4d4 f0dfa0 5a86e0 e08a5a",
+        "05c26c 0f9c52 047a48 11b667 087e41 d2f1da c9eed2 06934d 01a556",
+        "5fc285 0c964f 005c35 94ad0a 0997a4 c1aa54 3562c2 ba5f27",
+    ),
+    "cobalt": _palette(
+        "7ac8ff 3390ff 3a48f5",
+        "8fd0ff 3390ff 3a48f5 8fd0ff 8bbdfe 102e53 102e53 0157ad 0565c6",
+        "8fd0ff 3390ff 3a48f5 17b3b0 9a6bff ecd8ae 6ff0b4 e07dff",
+        "5191bd 006ad2 3a48f5 4483af 0153a6 d9eaff d2e5fe 0157ad 0565c6",
+        "53a1d6 006bd3 2a00e1 058987 7a3ce1 c6a24f 01bf80 b849d9",
+    ),
+    "iris": _palette(
+        "b6baff 6459ff 4a1fd0",
+        "b9bdff 6459ff 4a1fd0 b9bdff 949bfd 262853 262853 5847ed 6459ff",
+        "b9bdff 6459ff 4a1fd0 3f9dff c46bff 35c4c0 f07fb8 e8d4b0",
+        "9198ff 6459ff 4a1fd0 8f95fc 5f52f8 e2e6ff dce1fe 5847ed 6459ff",
+        "8a8dd8 4c25e7 3804a7 0376d5 a036dd 0a9794 c84f90 c69d4d",
+    ),
+    "amethyst": _palette(
+        "dcaff8 bb66ff 6d3cf0",
+        "ecd0ff bb66ff 6d3cf0 dcb0ff d3a5ff 38224b 38224b 8223bf 9137d0",
+        "ecd0ff bb66ff 6d3cf0 f04fc0 ff9cb4 7f9bff b02a68 d8b48c",
+        "b06ddd 963dd5 6d3cf0 ae4deb 7e1dba efe1ff ecdbff 8223bf 9137d0",
+        "c095dc 9930de 5604cf c9009b d36b87 5871dc 8f004e ba823c",
+    ),
     "mono": _palette(
         "bfc0c2 aab4c4 667287",
         "f8fafc aab4c4 667287 e2e8f0 c5cfe0 262e3b 262e3b 505967 5e6775",
@@ -127,11 +169,14 @@ _PALETTES = {
 # each one's colours in words, its card's tooltip
 WORDS = {
     "ember": "Yellow, orange and red", "neon": "Cyan, violet and pink",
-    "ocean": "Aqua, blue and indigo", "cobalt": "Sky, blue and ultramarine",
-    "twilight": "Blue, indigo and purple", "amethyst": "Lilac, purple and deep violet",
+    "ocean": "Aqua, blue and indigo", "twilight": "Blue, indigo and purple",
     "aurora": "Mint, teal and violet", "forest": "Straw, green and deep teal",
     "volt": "Red, blue and deep blue", "brass": "Cream, gold and bronze",
-    "sunset": "Violet, pink and apricot", "mono": "White, silver and slate",
+    "sunset": "Violet, pink and apricot", "ruby": "Rose, red and deep crimson",
+    "tangerine": "Peach, orange and burnt orange", "citrine": "Lemon, yellow and gold",
+    "emerald": "Mint, green and deep green", "cobalt": "Sky, blue and ultramarine",
+    "iris": "Periwinkle, indigo and deep indigo", "amethyst": "Lilac, purple and deep violet",
+    "mono": "White, silver and slate",
 }  # fmt: skip
 # the icon the system shows, whichever palette is chosen (scripts/app_icon.py, the tray's): fixed
 # when MusiKata is built, so the default palette's

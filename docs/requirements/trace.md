@@ -525,6 +525,7 @@ A table row is traced whole, its cells as written.
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R6.2.3 | The colours that are MusiKata's own come from the palette chosen in Settings | test_each_palette_the_settings_know_is_whole_and_the_default_is_ember, test_the_palette_is_ember_unless_the_shared_file_names_another_and_is_kept_valid, test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound, test_a_palette_chosen_is_given_to_the_theme_and_a_theme_chosen_leaves_it |
+| R6.2.3 | Ruby (red), Tangerine (orange), Citrine (yellow), Emerald (green), Cobalt (blue) | test_seven_palettes_are_of_one_hue_each_in_the_rainbows_order |
 | R6.2.3 | A palette sets, for each theme, the visualizations' gradient | test_each_palette_the_settings_know_is_whole_and_the_default_is_ember, test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound, test_a_palettes_genre_tiles_are_told_apart_and_their_words_read, test_the_icons_white_bars_show_on_every_palettes_and_the_systems_is_the_defaults, tier 3: each palette looked at in both themes over Now Playing and Genres and Albums |
 | R6.2.3 | The greys, the stars, the states' colours | test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound |
 | R6.2.3 | A palette chosen recolours the window at once | test_a_palettes_card_recolours_the_window_at_once_and_is_kept |
@@ -1232,8 +1233,9 @@ A table row is traced whole, its cells as written.
 
 | Item | Sentence starts | Shown by |
 |---|---|---|
-| R18.4 | Text is at least 4.5:1 against what it is drawn on | test_what_is_read_in_a_palettes_colours_is_at_least_4_5_to_1, test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1, later: #123 |
-| R18.4 | Two marks on the accent are the exception | statement |
+| R18.4 | Text is at least 4.5:1 against what it is drawn on | test_the_texts_on_a_palettes_selection_are_at_least_4_5_to_1, test_a_palettes_genre_tiles_are_told_apart_and_their_words_read, later: #123 |
+| R18.4 | What is drawn in a palette's own colours is held to less | test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1, test_a_palettes_gradient_and_progress_are_at_least_2_to_1_on_the_window |
+| R18.4 | Two marks on the accent are the exception | test_the_marks_on_a_palettes_accent_show |
 | R18.4 | Nothing is told by colour alone | later: #123 |
 
 ## 18.5. Motion

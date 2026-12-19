@@ -92,11 +92,11 @@ ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
 THEMES = ("system", "dark", "light")  # R6.2, R13.8: Match system the default
-# R6.2.3, R13.8: the colour palettes, in the picker's order, and the default (musikata.palettes has
-# their colours)
+# R6.2.3, R13.8: the colour palettes, in the picker's order (those of one hue as the rainbow has
+# them, red to violet), and the default (musikata.palettes has their colours)
 PALETTES = (
-    "ember", "neon", "ocean", "cobalt", "twilight", "amethyst",
-    "aurora", "forest", "volt", "brass", "sunset", "mono",
+    "ember", "neon", "ocean", "twilight", "aurora", "forest", "volt", "brass", "sunset",
+    "ruby", "tangerine", "citrine", "emerald", "cobalt", "iris", "amethyst", "mono",
 )  # fmt: skip
 PALETTE = "ember"
 TEXT_SIZES = (80, 200)  # R18.3, R13.8: the text size in per cent, at least and at most

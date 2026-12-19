@@ -18,7 +18,7 @@ Ember, the default of R6.2.3's palettes):
 | `border` / `borderStrong` | `#232731` / `#323744` | Lines |
 | `text` / `muted` / `faint` | `#eceef4` / `#99a0b2` / `#838a9d` | Text, each at least 4.5:1 on `bg`, `side`, `surface` and `raised` (R18.4) |
 | `accent` / `accentSoft` | `#fb8a45` / `#4b2003` | Selection |
-| `primary` | `#904101` to `#a54c04` | Primary buttons, a gradient under white text (4.5:1 or more in every palette) |
+| `primary` | `#904101` to `#a54c04` | Primary buttons, a gradient under white text, or dark text in Citrine (3:1 or more in every palette, R18.4) |
 | `cyan`, `pink` | `#ffd84d`, `#e23d4f` | The visualizations' gradient (R11), `accent` its middle: the tokens have Neon's names in every palette |
 | `ok`, `warn`, `err` | `#34d399`, `#fbbf24`, `#fb7185` | States |
 | `star` | `#fbbf24` | Ratings |
@@ -31,15 +31,17 @@ R6.2.2. Large views (the album page, Now Playing) tint their background with the
 dominant colour.
 
 R6.2.3. **The colour palettes.** The colours that are MusiKata's own come from the palette chosen in
-Settings › Appearance (R13.8), one of twelve, Ember (yellow, orange, red) by default, then Neon
-(cyan, violet, pink), Ocean, Cobalt, Twilight, Amethyst, Aurora, Forest, Volt, Brass, Sunset and
-Mono. A palette sets, for
+Settings › Appearance (R13.8), one of seventeen, Ember (yellow, orange, red) by default, then Neon
+(cyan, violet, pink), Ocean, Twilight, Aurora, Forest, Volt, Brass and Sunset; seven of one hue
+each, light to deep, in the rainbow's order: Ruby (red), Tangerine (orange), Citrine (yellow),
+Emerald (green), Cobalt (blue), Iris (indigo) and Amethyst (violet); and Mono. A palette sets, for
 each theme, the visualizations' gradient, the progress, the accent (selection, switches, ticks,
-links, the focus rings and the primary buttons) and the Genres tiles' eight colours (R9.1), and the
-colours of MusiKata's icon in its window, the same in both themes. The greys, the stars, the states'
-colours (`ok`, `warn`, `err`), the covers' tints (R6.2.2) and each computer's colour in Sync (R20.12)
-are the same in every palette. A palette chosen recolours the window at once. The icon the system
-shows (the taskbar, the Dock, the installers, the tray) is Ember's, whichever palette is chosen.
+links, the focus rings, the primary buttons and the words on them) and the Genres tiles' eight
+colours (R9.1), and the colours of MusiKata's icon in its window, the same in both themes. The
+greys, the stars, the states' colours (`ok`, `warn`, `err`), the covers' tints (R6.2.2) and each
+computer's colour in Sync (R20.12) are the same in every palette. A palette chosen recolours the
+window at once. The icon the system shows (the taskbar, the Dock, the installers, the tray) is
+Ember's, whichever palette is chosen.
 
 R6.3. **Sidebar.** The app's icon and name; **Library**: Albums, Artists, Songs, Genres, Folders
 and Needs attention with its count (R2.8); **Playlists** with **+** (R8.3) and each playlist

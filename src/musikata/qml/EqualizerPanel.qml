@@ -52,7 +52,7 @@ Item {
         ToolTip.visible: swHover.hovered && sw.tip !== ""
         ToolTip.text: sw.tip
         ToolTip.delay: 400
-        Rectangle { x: sw.on ? 18 : 2; y: 2; width: 16; height: 16; radius: 8; color: Theme.text }
+        Rectangle { x: sw.on ? 18 : 2; y: 2; width: 16; height: 16; radius: 8; color: sw.on ? Theme.textOn : Theme.text }
     }
 
     component Button: Rectangle {  // a quiet button of the panel's (N05's Duplicate, Import…)
@@ -77,11 +77,11 @@ Item {
             id: buttonRow
             anchors.centerIn: parent
             spacing: 8
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: button.icon !== ""; name: button.icon; size: 15; color: Theme.text }
+            Icon { anchors.verticalCenter: parent.verticalCenter; visible: button.icon !== ""; name: button.icon; size: 15; color: button.primary ? Theme.primaryInk : Theme.text }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.label
-                color: Theme.text
+                color: button.primary ? Theme.primaryInk : Theme.text
                 font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
             }
         }
@@ -563,7 +563,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: handle.index + 1
-                                    color: Theme.text
+                                    color: handle.chosen ? Theme.textOn : Theme.text
                                     font { family: Theme.sans; pixelSize: 11; weight: Font.Bold }
                                 }
                             }
@@ -609,7 +609,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: panel.eq.band.number || ""
-                            color: Theme.text
+                            color: Theme.textOn
                             font { family: Theme.sans; pixelSize: 13; weight: Font.Bold }
                         }
                     }

@@ -72,13 +72,13 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             name: btn.icon
             size: 16
-            color: btn.primary || btn.destructive ? "#ffffff" : btn.quiet ? Theme.accentHi : Theme.text
+            color: btn.destructive ? "#ffffff" : btn.primary ? Theme.primaryInk : btn.quiet ? Theme.accentHi : Theme.text
             visible: btn.icon !== ""
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: btn.label
-            color: btn.primary || btn.destructive ? "#ffffff" : btn.quiet ? Theme.accentHi : Theme.text
+            color: btn.destructive ? "#ffffff" : btn.primary ? Theme.primaryInk : btn.quiet ? Theme.accentHi : Theme.text
             font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
         }
     }
