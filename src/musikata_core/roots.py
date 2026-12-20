@@ -233,7 +233,7 @@ def adopt(
     cache): `empty()` asked again right before, and nothing written unless it holds, no other root
     here holds that library
     (`held_elsewhere`: the root would be its second copy, whose index A2.9 keys by its path, and
-    pairing a second copy waits for #180) and root.json isn't a later version's; then
+    pairing a second copy comes in a later version) and root.json isn't a later version's; then
     root.json's id rewritten, its other fields kept, and the root recorded as opened under the new
     id (its index.json, when that id has no place here yet), so another root taking that id is
     refused from now on. The index and caches the app has open stay where they are, under the old

@@ -101,7 +101,7 @@ THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
 NOT_PAIRED = "not paired"  # one cluster said, but a side's records don't hold the other in
 NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
 NOT_KEPT = "not kept"  # what this side was to keep couldn't be written: nothing of it said
-# the folder to fill would be a second copy of a library another folder here holds (A2.9; #180)
+# the folder to fill would be a second copy of a library another folder here holds (A2.9, R20.11)
 HELD_HERE = "held here"
 
 
