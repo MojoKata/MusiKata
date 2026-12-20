@@ -31,6 +31,7 @@ import time
 import urllib.parse
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
@@ -40,7 +41,17 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 
 from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
-from musikata_core.sync import apply, firewall, listings, pairing, peers, replica, room, session
+from musikata_core.sync import (
+    apply,
+    aside,
+    firewall,
+    listings,
+    pairing,
+    peers,
+    replica,
+    room,
+    session,
+)
 from musikata_core.sync import cluster as clusters
 from musikata_core.sync import engine as sync_engine
 
@@ -586,8 +597,39 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ),
     (
         "L40-attention-sync",
-        {"view": "attention", "attention": "sync", "sync": "L40", "syncRow": "Neap Tide"},
+        {
+            "view": "attention",
+            "attention": "sync",
+            "sync": "L40",
+            "syncRow": "Neap Tide",
+            "syncPanel": True,
+        },
     ),
+    # L42's panels, each on its own row of the same grid
+    *(
+        (
+            f"L42-sync-panels-{name}",
+            {
+                "view": "attention",
+                "attention": "sync",
+                "sync": "L42",
+                "syncRow": row,
+                "syncPanel": True,
+            },
+        )
+        for name, row in (
+            ("rating", "Rating"),
+            ("files", "Two files"),
+            ("place", "Moved on"),
+            ("trashed", "Moved to trash"),
+            ("playlist", "Playlist"),
+            ("missing", "Missing"),
+            ("removed", "removed"),
+            ("named", "named"),
+            ("alone", "Only on"),
+            ("apply", "applied"),
+        )
+    ),  # fmt: skip
     (
         "L40-attention-sync-all",
         {"view": "attention", "attention": "all", "sync": "L40"},
@@ -948,8 +990,10 @@ class Tour(QObject):
         if self.sync is not None and "view" in step:  # before Settings opens on its page
             toured, name, question = sync_shown(step.get("sync"), self.sync.now())
             self.sync.go(toured, name, question, **sync_going(step.get("sync")))
-            if self.library is not None and step.get("sync") == "L40":
-                self.library.property("attention").show_sync(str(step.get("syncRow", "")))
+            if self.library is not None and step.get("sync") in ("L40", "L42"):
+                self.library.property("attention").show_sync(
+                    str(step.get("syncRow", "")), bool(step.get("syncPanel"))
+                )
         if (
             self.first is not None
             and self._first_sync is not None
@@ -1451,8 +1495,8 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
 
     if isinstance(screen, str) and screen.startswith("X10"):
         return _first_pair(screen), "Studio-PC", ""
-    if screen == "L40":
-        return _listing(now), "Laptop", ""
+    if screen in ("L40", "L42"):
+        return _listing(now, str(screen)), "Laptop", ""
     if screen in ("S06-shared", "L39"):
         return _syncing(screen, now), "Den-PC" if screen == "S06-shared" else "Studio-PC", ""
     if screen not in ("S06", "S09", "S10", "S11", "S12", "X09"):
@@ -1647,8 +1691,9 @@ def _syncing(screen: str, now: Any) -> sync_engine.State:
     )  # fmt: skip
 
 
-def _listing(now: Any) -> sync_engine.State:
-    """L40's Laptop: synced with Desktop and Media-PC, eight problems listed (R20.23)."""
+def _listing(now: Any, screen: str = "L40") -> sync_engine.State:
+    """L40's Laptop: synced with Desktop and Media-PC, eight problems listed (R20.23); L42's the
+    same with a row more of each other kind."""
     ms = round(now.timestamp() * 1000)
     desktop, laptop, media = (_SYNC_IDS[n] for n in ("Desktop", "Laptop", "Media-PC"))
 
@@ -1666,8 +1711,26 @@ def _listing(now: Any) -> sync_engine.State:
         tuple(replica.Line(c, True) for c in (desktop, media)),
         kept=(
             made(1, "year", glass + "03 - Small Hours", (2019, desktop), (2018, laptop)),
-            made(2, "files", glass + "02 - Glass Harbor", ("", desktop), ("", laptop)),
-            made(3, "place", glass + "01 - Tidewater", ("a", desktop), ("b", laptop)),
+            made(
+                2,
+                "files",
+                glass + "02 - Glass Harbor",
+                (
+                    {
+                        "path": f"Lumen Drift/{glass}02 - Glass Harbor (Laptop).flac",
+                        "size": 31_600_000,
+                    },
+                    laptop,
+                ),
+                ({"path": f"Lumen Drift/{glass}02 - Glass Harbor.flac"}, desktop),
+            ),
+            made(
+                3,
+                "place",
+                glass + "01 - Tidewater",
+                (f"Lumen Drift/{glass}01 - Tidewater.flac", desktop),
+                ("Lumen Drift/Glass Harbor/03 Tidewater.flac", laptop),
+            ),
             made(4, "trash", glass + "05 - Undertow", ("tags", laptop), ("trash", desktop)),
             made(5, "missing", glass + "04 - Signal Fires", ("missing", desktop)),
             made(7, "genres", neap, (["Ambient"], desktop), (["Drone"], laptop)),
@@ -1675,6 +1738,20 @@ def _listing(now: Any) -> sync_engine.State:
         ),
         holds=(apply.Hold(laptop, removed, (), ((laptop, 6),), ms - 6 * 60_000).listing,),
     )
+    if screen == "L42":  # its other panels' rows
+        places = (glass + "07 - Lowlight", glass + "06 - Parallax", glass + "09 - Breakers")
+        rating = made(9, "rating", places[0], (3, desktop), (5, laptop))
+        road = [[f"Lumen Drift/{p}.flac", "h"] for p in (*places, neap)]
+        playlist = listings.Listing(f"{10:064x}", "list", tuple(
+            listings.Row(lines, (c,), ((c, 10),), ms - 600_000 - n, (), n == 0)
+            for n, (lines, c) in enumerate(((road, desktop), (road[:2], laptop)))
+        ), (), "Playlists/Road Trip.m3u8")  # fmt: skip
+        named = made(11, "name", places[1], ("character", media))
+        folder = replace(
+            folder, kept=(*folder.kept, rating, playlist), unnamed=(replace(named, key=media),),
+            alone=("Saffron Avenue/Paper Moons/01 - Kindling.flac",),
+            listed=(aside.Change(f"Lumen Drift/{places[2]}.flac", "h", aside.READ_ONLY),),
+        )  # fmt: skip
     members = tuple(_member(n, i, "Laptop")
                     for i, n in enumerate(("Desktop", "Laptop", "Media-PC"), 1))  # fmt: skip
     copies = tuple(_copy(n, now, presence=peers.Presence.ONLINE) for n in ("Desktop", "Media-PC"))

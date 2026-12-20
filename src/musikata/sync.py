@@ -81,6 +81,7 @@ from musikata_core.sync import (
 from musikata_core.sync import log as logs
 from musikata_core.sync.listings import Listing
 from musikata_core.sync.peers import Presence, Try
+from musikata_core.sync.record import Row
 
 from . import models, syncrows
 
@@ -1000,6 +1001,10 @@ class EngineLike(Protocol):
 
     def retry(self, paths: Iterable[str] = ()) -> None: ...
 
+    def holds(self, songs: Iterable[tuple[str, str | None]]) -> list[Row]: ...
+
+    def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]: ...
+
     def stopped_playing(self, path: str) -> None: ...
 
     def set_paused(self, paused: bool) -> None: ...
@@ -1433,6 +1438,14 @@ class Sync(QObject):
         again."""
         if self._engine is not None:
             self._engine.retry(paths)
+
+    def holds(self, songs: Iterable[tuple[str, str | None]]) -> list[Row]:
+        """Those of `songs` this copy holds (`engine.Engine.holds`); off the window's thread."""
+        return self._engine.holds(songs) if self._engine is not None else []
+
+    def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """Rename everywhere's names for `paths` (`engine.Engine.renames`)."""
+        return self._engine.renames(paths) if self._engine is not None else ({}, {})
 
     def runs_paired(self) -> bool:
         """Whether sync runs in a paired library: the tray's Pause sync / Resume shows (R20.8)."""

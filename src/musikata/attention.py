@@ -83,6 +83,7 @@ from PySide6.QtCore import (
     QObject,
     QPersistentModelIndex,
     Qt,
+    QTimer,
     QUrl,
     Signal,
     Slot,
@@ -132,6 +133,7 @@ PAGE = 100  # the songs' rows read at a time, as the list shows them
 SOURCE = "Needs attention"  # where the queue says it plays from (R7.2)
 COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
 SYNC = "sync"  # the Sync chip, and its section under All (R20.23)
+SETTLED_MS = 60_000  # how long a problem settled here is kept from the grid, still listed
 SYNC_KEY = (SYNC, "")  # that section, as a heading listed whole
 
 
@@ -638,6 +640,7 @@ class AttentionModel(QAbstractListModel):
     chipsChanged = Signal()
     choicesChanged = Signal()  # a group of copies' choice changed (R2.12)
     selectionChanged = Signal()
+    syncOpened = Signal(str)  # a row of the Sync group clicked, or Enter on it: its panel
     revealRow = Signal(int)  # a row to bring into view: a selection the tour made
     surveyed = Signal(object)  # the entries found again, by song (problems.Survey): the marks'
 
@@ -683,6 +686,7 @@ class AttentionModel(QAbstractListModel):
         self._kind = syncrows.ALL
         self._sync_at = ""
         self._sync_generation = 0
+        self._settled: set[str] = set()  # those chosen here, gone from the grid at once
 
     # ---------- the Sync group (R20.23) ----------
 
@@ -695,6 +699,7 @@ class AttentionModel(QAbstractListModel):
         if listed == self._listed and paired == self._paired:
             return
         again = listed != self._listed
+        self._settled &= {x.id for x in listed[0]}
         self._listed, self._paired = listed, paired
         if again:
             self._read_sync()
@@ -705,7 +710,8 @@ class AttentionModel(QAbstractListModel):
         """The grid's rows made from the listings, with their songs' names read from the index:
         at once while they are few, else on the search thread (A1.3)."""
         self._sync_generation += 1
-        generation, read, (found, who) = self._sync_generation, self._read, self._listed
+        generation, read, (listed, who) = self._sync_generation, self._read, self._listed
+        found = [x for x in listed if x.id not in self._settled]
 
         def work() -> syncrows.Page:
             return syncrows.page(read(), found, who)
@@ -720,6 +726,63 @@ class AttentionModel(QAbstractListModel):
             then(work())
         else:
             self._searcher.submit(("attention-sync", id(self)), work, then)
+
+    def listing_of(self, listing: str) -> Listing | None:
+        """The listing of an id, while it waits for a choice."""
+        if listing in self._settled:
+            return None
+        return next((x for x in self._listed[0] if x.id == listing), None)
+
+    def computers(self) -> Mapping[str, syncrows.Who]:
+        return self._listed[1]
+
+    def also_about(self, song: tuple[str, str | None], but: str) -> list[tuple[str, str]]:
+        """The other problems of a song (its path and hash): each listing's id and its words."""
+        path, hash_ = song
+
+        def same(x: Listing) -> bool:
+            (p, h), *more = x.songs or [("", None)]
+            return not more and bool(p) and (p == path or (h is not None and h == hash_))
+
+        ids = {x.id for x in self._listed[0] if x.id != but and same(x)}
+        return [(r.id, r.problem) for r in self._sync.rows if r.id in ids]
+
+    def next_sync(self, listing: str) -> str:
+        """The row after that of `listing` in the grid, the one before it at its end; "" for none
+        left."""
+        ids = [r.id for r in self._sync_shown]
+        if listing not in ids:
+            return ids[0] if ids else ""
+        at = ids.index(listing)
+        return next(iter(ids[at + 1 :] or ids[:at][-1:]), "")
+
+    def settled(self, listing: str) -> None:
+        """A listing chosen on here: gone from the grid at once, sync taking it off its own list
+        with its next batch. One still listed a minute later shows again."""
+        self._settled.add(listing)
+        self._read_sync()
+        QTimer.singleShot(SETTLED_MS, self, lambda: self._still(listing))
+
+    def _still(self, listing: str) -> None:
+        if listing in self._settled:
+            self._settled.discard(listing)
+            self._read_sync()
+
+    def select_sync(self, listing: str) -> None:
+        """The row of `listing` selected and brought into view; "" for none."""
+        if listing and all(r.id != listing for r in self._sync_shown):
+            self.choose(SYNC)
+        self._select_sync(listing if self.listing_of(listing) is not None else "")
+        for n in self._sync_places():
+            if self._sync_shown[self._rows[n][1]].id == self._sync_at:
+                self.revealRow.emit(n)
+
+    @Slot(result=bool)
+    def openSelected(self) -> bool:  # noqa: N802
+        """Enter: the panel of the grid's row selected; False when none is."""
+        if self._sync_at:
+            self.syncOpened.emit(self._sync_at)
+        return bool(self._sync_at)
 
     def _sync_found(self, made: syncrows.Page) -> None:
         if made == self._sync:
@@ -757,12 +820,14 @@ class AttentionModel(QAbstractListModel):
         """The id of the listing whose row is selected; "" for none."""
         return self._sync_at
 
-    def show_sync(self, title: str) -> None:
-        """The tour's: the grid's last row titled `title` selected, and the group's last row
-        brought into view."""
-        named = [r.id for r in self._sync_shown if title and r.title == title]
+    def show_sync(self, words: str, panel_: bool = False) -> None:
+        """The tour's: the grid's last row whose words hold `words` selected, its panel open
+        when `panel_`, and the group's last row brought into view."""
+        named = [r.id for r in self._sync_shown if words and words in r.text]
         if named:
             self._select_sync(named[-1])
+            if panel_:
+                self.syncOpened.emit(named[-1])
         self.revealRow.emit(len(self._rows) - 1)
 
     def _sync_places(self) -> list[int]:
@@ -1232,6 +1297,7 @@ class AttentionModel(QAbstractListModel):
         listing = self.sync_at(row)
         if listing is not None:
             self._select_sync(listing.id)
+            self.syncOpened.emit(listing.id)
             return
         at = self._key_at(row)
         if at >= 0 and self._selection.click(self._keys, at, ctrl, shift):

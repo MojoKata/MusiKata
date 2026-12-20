@@ -580,6 +580,10 @@ class ChangeHistory(QObject):
                          keeps=keep and self._settings.history, read_only=read_only,
                          journal=self.journal)  # fmt: skip
 
+    def journal_on(self) -> bool:
+        """Whether what a save wrote is logged for sync now: the library is paired and open."""
+        return self.journal is not None and bool(self.journal.logging)
+
     @Slot()
     def undoLast(self) -> None:  # noqa: N802
         """Ctrl+Z / ⌘Z (R4.9, R6.9, R20.16): this computer's own most recent save still in effect

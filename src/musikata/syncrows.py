@@ -190,14 +190,15 @@ def problem_of(x: Listing, who: Mapping[str, Who]) -> str:
         return "Two files for one song" if files <= 2 else f"{files:,} files for one song"
     if kind == TRASHED:
         return _trashed(x, who)
-    if kind == MOVED:
-        what, said = "Moved", "Moved"
-    else:
-        what = _BESIDE.get(x.field) or _field(x.field)
-        said = f"{what} changed"
+    said = "Moved" if kind == MOVED else f"{label_of(x)} changed"
     if x.ahead:
         return f"{said} while {name}'s clock was ahead"
     return f"{said} {on_computers(len(ids))}" if len(ids) > 1 else f"{said} on {name}"
+
+
+def label_of(x: Listing) -> str:
+    """What a listing's value is: Year, Playlist, Setting."""
+    return _BESIDE.get(x.field) or _field(x.field)
 
 
 def _field(name: str) -> str:

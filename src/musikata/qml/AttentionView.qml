@@ -66,8 +66,12 @@ Item {
         view.forceActiveFocus()
         view.model.click(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0)
     }
-    Keys.onReturnPressed: if (view.player !== null) view.player.playSelection(view.model)
-    Keys.onEnterPressed: if (view.player !== null) view.player.playSelection(view.model)
+    function entered() {  // Enter: a sync problem's panel, else the songs selected played
+        if (!view.model.openSelected() && view.player !== null)
+            view.player.playSelection(view.model)
+    }
+    Keys.onReturnPressed: view.entered()
+    Keys.onEnterPressed: view.entered()
     Keys.onPressed: (event) => {
         if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
             const at = view.model.currentRow()
@@ -482,7 +486,7 @@ Item {
             }
 
             // a sync problem (R20.23, L40): its song, the problem and its computers on one line
-            // where they fit, else the song over the problem; a click selects it
+            // where they fit, else the song over the problem; a click opens its panel
             Rectangle {
                 id: syncRow
                 objectName: "syncRow"

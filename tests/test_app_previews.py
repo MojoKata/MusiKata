@@ -474,6 +474,7 @@ def test_every_place_gives_its_button_a_key_of_its_own_place_and_lets_go_when_it
     for file, place in (
         ("AttentionView.qml", "attention"),
         ("ProblemsPanel.qml", "problems"),
+        ("SyncPanel.qml", "sync"),
         ("ReviewRow.qml", "review"),
         ("PreviewTable.qml", "table"),
     ):
@@ -481,6 +482,7 @@ def test_every_place_gives_its_button_a_key_of_its_own_place_and_lets_go_when_it
     for file, place in (
         ("AttentionView.qml", "attention"),
         ("ProblemsPanel.qml", "problems"),
+        ("SyncPanel.qml", "sync"),
         ("ReviewDialog.qml", "review"),
         ("PreviewTable.qml", "table"),
     ):
@@ -489,4 +491,4 @@ def test_every_place_gives_its_button_a_key_of_its_own_place_and_lets_go_when_it
                  "LookUpTagsDialog.qml", "FixEncodingDialog.qml"):  # fmt: skip
         assert "previews: dialog.previews" in tree.qml(file), file
     main = tree.qml("Main.qml")
-    assert main.count("previews: win.player.previewPlayers") == 7
+    assert main.count("previews: win.player.previewPlayers") == 8

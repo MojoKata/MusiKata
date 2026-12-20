@@ -1603,6 +1603,19 @@ class Replica:
 
     # ----- what the app shows
 
+    def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """`names.renames` of `paths` in the library as last worked out, and each one's hash."""
+        if self.outcome is None or self.plan is None:
+            return {}, {}
+        files = self.outcome.library.files
+        wanted = [p for p in paths if p in files]
+        rule = self.plan.rule or self.rule
+        if rule is None:
+            return {}, {}
+        renamed = names.renames({p: f.added for p, f in files.items()}, wanted, rule)
+        idents = {p: files[p].ident for p in renamed}
+        return renamed, {p: h for p, h in idents.items() if h is not None}
+
     def shown(self) -> Shown:
         lines = []
         newer_logs = self.log.newer()
