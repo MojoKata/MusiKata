@@ -350,10 +350,10 @@ def test_claim_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_re
     found = claim.claim_of(example)
     assert found is not None and found.to_file() == example
     root = str(tmp_path)
-    assert claim.take(root, found.computer, claim.Found(found))
+    own = claim.take(root, found.computer)
     with open(claim.claim_path(root), encoding="utf-8") as f:
         written = json.load(f)
-    assert written == example | {"counter": example["counter"] + 1}
+    assert written == example | {"id": own}
     jsonschema.validate(written, schema)
 
 

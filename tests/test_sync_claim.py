@@ -1,7 +1,12 @@
-"""A shared folder's claim (A8.18, R20.20): renewed, watched on the taker's own monotonic clock,
-taken, read before each batch and step; the other sharer's saves in its own file, logged by the
-claimer as that computer's."""
+"""A shared folder's claim (A8.18, R20.20): written as the library opens and removed as it closes,
+one found settled by what its holder answers and never by a clock, read before each batch and step;
+the other sharer's saves in its own file, logged by the claimer as that computer's.
 
+Why: two computers syncing one folder at once write over each other's record and log; and a claim
+taken from a computer that only sleeps, or never let go of after a crash, is either of those or a
+folder nobody syncs."""
+
+import inspect
 import json
 import os
 
@@ -10,7 +15,7 @@ from syncsim import LIBRARY, computer_id, log_id, song_file
 
 from musikata_core.sync import apply, claim, record, store
 from musikata_core.sync import log as logs
-from musikata_core.sync.claim import MINE, TAKE, THEIRS, Claim, Found, Watch
+from musikata_core.sync.claim import MINE, TAKE, THEIRS, Answer, Claim, Found
 
 A, B, C = computer_id(1), computer_id(2), computer_id(3)
 MEMBERS = {A, B}
@@ -18,82 +23,86 @@ T = 1_765_532_467_300
 TRASHED = {"path": "Marrow Oak/Kindling/03 Cinder Path.flac", "hash": "7c" * 32}
 
 
-def held_by(computer, counter=1):
-    return Found(Claim(computer, counter))
+X, Y = "11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000002"
+
+
+def held_by(computer, own=X):
+    return Found(Claim(computer, own))
 
 
 # ---------- the claim's logic
 
 
-def test_a_claim_renewed_each_minute_is_never_taken():
-    """The claimer raises its counter each minute (its minutes uneven: 50 to 70 seconds); a
-    sharer reading at its own pace for three hours never takes it."""
-    watch, counter, renewed, verdicts = Watch(), 0, 0.0, set()
-    for second in range(0, 3 * 3600, 37):  # the sharer's look, out of step with the renewals
-        while renewed + 50 + (counter % 21) <= second:
-            renewed, counter = renewed + 50 + (counter % 21), counter + 1
-        watch, what = claim.look(watch, held_by(A, counter), B, MEMBERS, now=float(second))
-        verdicts.add(what)
-    assert verdicts == {THEIRS} and counter > 150
+@pytest.mark.parametrize(
+    ("answer", "what"),
+    [
+        (None, THEIRS),  # it can't be reached, or hasn't answered: left, however long
+        (Answer(X, True), THEIRS),  # it syncs the folder
+        (Answer(X, False), TAKE),  # a crash's, or another folder's: it doesn't
+        (Answer(Y, False), THEIRS),  # its answer of an earlier claim: not of this one
+    ],
+)
+def test_another_members_claim_is_its_holders_to_settle(answer, what):
+    assert claim.look(held_by(A), B, MEMBERS, answer) == what
 
 
-@pytest.mark.parametrize(("still", "what"), [(599.0, THEIRS), (600.0, TAKE), (601.0, TAKE)])
-def test_a_counter_still_for_ten_minutes_on_the_takers_own_clock_is_taken(still, what):
-    """9:59 still: left; 10:00 and 10:01: taken. Only the taker's monotonic clock counts: the
-    claim holds no time, so the claimer's clock, however far off, never matters."""
-    start = 1e9  # any monotonic origin
-    watch, first = claim.look(Watch(), held_by(A, 7), B, MEMBERS, now=start)
-    assert first == THEIRS and watch == Watch((A, 7), start)
-    watch, then = claim.look(watch, held_by(A, 7), B, MEMBERS, now=start + still)
-    assert then == what and watch.since == start
-    assert "time" not in claim.next_claim(A, held_by(A, 7)).to_file()
+def test_no_clock_is_read_to_settle_a_claim_nor_kept_in_it():
+    assert "now" not in inspect.signature(claim.look).parameters
+    assert Claim(A, X).to_file() == {"format": 1, "computer": A, "id": X}
 
 
-def test_a_counter_that_moves_starts_the_wait_again():
-    watch, _ = claim.look(Watch(), held_by(A, 7), B, MEMBERS, now=0.0)
-    watch, what = claim.look(watch, held_by(A, 8), B, MEMBERS, now=590.0)
-    assert what == THEIRS and watch.since == 590.0
-    _, what = claim.look(watch, held_by(A, 8), B, MEMBERS, now=1189.0)
-    assert what == THEIRS
-    _, what = claim.look(watch, held_by(C, 8), B, {A, B, C}, now=1189.0)  # another took it
-    assert what == THEIRS
-
-
-def test_the_claim_this_computer_holds_is_its_to_renew_and_sync_from_this_computer_takes_it():
-    assert claim.look(Watch((A, 1), 0.0), held_by(B, 3), B, MEMBERS, now=5.0) == (Watch(), MINE)
-    _, what = claim.look(Watch(), held_by(A, 3), B, MEMBERS, now=5.0, force=True)
-    assert what == TAKE
-    assert claim.next_claim(B, held_by(A, 3)) == Claim(B, 4)
-    assert claim.next_claim(B, Found(None, claim.MISSING)) == Claim(B, 1)
-    assert claim.next_claim(A, held_by(A, claim.COUNTER_MAX)) == Claim(A, 0)
+def test_a_claim_of_this_computers_own_is_its_whatever_was_answered_and_sync_here_takes_anothers():
+    assert claim.look(held_by(B), B, MEMBERS) == MINE  # left by a crash of its own
+    assert claim.look(held_by(B), B, MEMBERS, Answer(X, False), force=True) == MINE
+    assert claim.look(held_by(A), B, MEMBERS, Answer(X, True), force=True) == TAKE
 
 
 @pytest.mark.parametrize(
     ("found", "what"),
     [
-        (Found(None, claim.MISSING), TAKE),  # never synced: taken at once
-        (held_by(computer_id(9)), TAKE),  # a computer that doesn't share the folder
-        (Found(None, claim.BROKEN), THEIRS),  # empty or broken: a claim that doesn't move
+        (Found(None, claim.MISSING), TAKE),  # never synced, or let go of: taken at once
+        (held_by(computer_id(9)), TAKE),  # a computer that isn't paired: it can't be asked
+        (Found(None, claim.BROKEN), THEIRS),  # empty or broken: a tool half-way through it
     ],
 )
-def test_claim_json_missing_broken_or_naming_a_computer_that_doesnt_share_it(found, what):
-    watch, first = claim.look(Watch(), found, B, MEMBERS, now=0.0)
-    assert first == what
-    if what == THEIRS:
-        _, later = claim.look(watch, found, B, MEMBERS, now=600.0)
-        assert later == TAKE
+def test_claim_json_missing_broken_or_naming_a_computer_that_isnt_paired(found, what):
+    assert claim.look(found, B, MEMBERS) == what
+    assert claim.look(found, B, MEMBERS, again=True) == TAKE  # broken still: nobody to ask
+
+
+def test_the_question_and_its_answer_read_back():
+    assert claim.asked(claim.ask(X)) == X and claim.asked(claim.ask("")) == ""
+    for syncing in (True, False):
+        assert claim.answered(claim.said(X, syncing)) == Answer(X, syncing)
+    assert {claim.ask(X)["type"], claim.said(X, True)["type"]} == claim.TYPES
+
+
+@pytest.mark.parametrize(
+    "fields", [{}, {"id": 7}, {"id": "x"}, {"id": X.upper() + "A"}, {"id": None}]
+)
+def test_a_question_or_answer_not_of_its_shape_is_none(fields):
+    assert claim.asked({"type": claim.ASK, **fields}) is None
+    assert claim.answered({"type": claim.SAID, "syncing": True, **fields}) is None
+
+
+@pytest.mark.parametrize("syncing", [None, 1, "true"])
+def test_an_answer_that_says_neither_is_none(syncing):
+    assert claim.answered({"type": claim.SAID, "id": X, "syncing": syncing}) is None
 
 
 @pytest.mark.parametrize(
     "data",
-    [None, {}, {"computer": A}, {"counter": 3}, {"computer": "Laptop", "counter": 3},
-     {"computer": "0000000A-0000-4000-8000-00000000000A", "counter": 3},
-     {"computer": A, "counter": -1},
-     {"computer": A, "counter": True}, {"computer": A, "counter": 2**53},
-     {"computer": A, "counter": "3"}, {"computer": 7, "counter": 3}],
+    [None, {}, {"id": X}, {"computer": "Laptop", "id": X},
+     {"computer": "0000000A-0000-4000-8000-00000000000A", "id": X}, {"computer": 7, "id": X},
+     {"computer": A, "id": "x"}, {"computer": A, "id": 3}, {"computer": A, "id": None}],
 )  # fmt: skip
 def test_a_claim_not_of_its_shape_is_none(data):
     assert claim.claim_of(data) is None
+
+
+def test_a_claim_with_no_id_of_its_own_is_one_still():
+    """An early build's, with the counter it raised: its holder, updated, gives it an id."""
+    assert claim.claim_of({"computer": A, "counter": 1442}) == Claim(A, "")
 
 
 # ---------- claim.json on a disk
@@ -103,7 +112,7 @@ def test_a_claim_not_of_its_shape_is_none(data):
     ("body", "state"),
     [(None, claim.MISSING), (b"", claim.BROKEN), (b'{"computer": "', claim.BROKEN),
      (b"[1]", claim.BROKEN), (b"\xff\xfe", claim.BROKEN),
-     (b'{"computer": "x", "counter": 1}', claim.BROKEN)],
+     (b'{"computer": "x"}', claim.BROKEN)],
 )  # fmt: skip
 def test_claim_json_as_found_on_the_disk(tmp_path, body, state):
     root = str(tmp_path)
@@ -119,38 +128,60 @@ def test_a_claim_of_a_newer_format_is_read_and_its_unknown_fields_pass(tmp_path)
     root = str(tmp_path)
     os.makedirs(store.sync_dir(root))
     with open(claim.claim_path(root), "w") as f:
-        json.dump({"format": 9, "computer": A, "counter": 4, "since": "later"}, f)
-    assert claim.read_claim(root) == held_by(A, 4) and claim.holds(root, A)
+        json.dump({"format": 9, "computer": A, "id": X, "since": "later"}, f)
+    assert claim.read_claim(root) == held_by(A) and claim.holds(root, A)
 
 
-def test_renewing_raises_the_counter_and_taking_reads_it_back(tmp_path):
+def test_taking_writes_a_new_id_reads_it_back_and_is_not_written_again(tmp_path):
     root = str(tmp_path)
-    assert claim.take(root, A, claim.read_claim(root))
-    assert claim.read_claim(root) == held_by(A, 1)
-    assert claim.renew(root, A, claim.read_claim(root))
-    assert claim.renew(root, A, claim.read_claim(root))
-    assert claim.read_claim(root) == held_by(A, 3) and claim.holds(root, A)
+    own = claim.take(root, A)
+    assert claim.read_claim(root) == held_by(A, own) and claim.holds(root, A)
     assert not claim.holds(root, B)
+    assert claim.take(root, A, own) == own  # its file gone: written again under the same id
+    other = claim.take(root, A)
+    assert other and other != own  # another taking: what was asked of the first isn't of it
 
 
-def test_a_claim_that_cant_be_written_is_neither_renewed_nor_taken(tmp_path):
+def test_the_claim_is_removed_as_the_library_closes_and_anothers_left(
+    tmp_path, monkeypatch, caplog
+):
+    root = str(tmp_path)
+    own = claim.take(root, A)
+    assert claim.release(root, A, own)
+    assert claim.read_claim(root) == Found(None, claim.MISSING)
+    assert claim.release(root, A, own)  # gone already
+    theirs = claim.take(root, B)  # Sync here, on the other
+    assert claim.release(root, A, own) and claim.read_claim(root) == held_by(B, theirs)
+
+    def refused(path):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(os, "remove", refused)
+    assert not claim.release(root, B, theirs) and "couldn't be removed" in caplog.text
+
+
+def test_a_claim_that_cant_be_written_is_not_taken(tmp_path):
     root = str(tmp_path)
     os.makedirs(os.path.join(root, ".musikata"))
     with open(store.sync_dir(root), "w") as f:  # a file where the folder would be
         f.write("x")
-    assert not claim.take(root, A, Found(None, claim.MISSING))
-    assert not claim.renew(root, A, held_by(A))
+    assert claim.take(root, A) == ""
 
 
-def test_two_taking_at_once_the_last_write_holds_it_and_the_other_writes_nothing(tmp_path):
-    """Both read it unrenewed and write: each reads back the last write, so one holds it, and the
+def test_two_taking_at_once_the_last_write_holds_it_and_the_other_writes_nothing(
+    tmp_path, monkeypatch
+):
+    """Both find it free and write: each reads back the last write, so one holds it, and the
     other's run stops before it writes anything."""
-    root = str(tmp_path)
-    found = claim.read_claim(root)
-    assert store.write_json(claim.claim_path(root), claim.next_claim(A, found).to_file(), 1)
-    assert claim.take(root, B, found)  # B wrote last
+    root, write = str(tmp_path), store.write_json
+
+    def then_b(path, data, current):
+        assert write(path, data, current)
+        return write(path, Claim(B, Y).to_file(), current)  # B wrote last
+
+    monkeypatch.setattr(store, "write_json", then_b)
+    assert claim.take(root, A) == ""
     assert not claim.holds(root, A) and claim.holds(root, B)
-    assert claim.take(root, B, claim.read_claim(root))
 
 
 def a_folder(root, me):
@@ -161,26 +192,25 @@ def a_folder(root, me):
 def test_sync_from_this_computer_takes_at_once_and_the_old_claimer_stops_before_its_next_batch(
     tmp_path,
 ):
-    """R20.20: B's Sync from this computer takes the claim A renews; A's next batch reads the
-    claim before batch.json and writes nothing."""
+    """R20.20: B's Sync here takes the claim A holds; A's next batch reads the claim before
+    batch.json and writes nothing."""
     root = str(tmp_path)
     roots_file = os.path.join(root, ".musikata", "root.json")
     os.makedirs(os.path.dirname(roots_file))
     with open(roots_file, "w") as f:
         json.dump({"format": 1, "id": LIBRARY}, f)
-    assert claim.take(root, A, claim.read_claim(root))
+    assert claim.take(root, A)
     folder = a_folder(root, A)
     assert folder.claimed()
-    watch, what = claim.look(Watch(), claim.read_claim(root), B, MEMBERS, now=0.0, force=True)
-    assert what == TAKE and claim.take(root, B, claim.read_claim(root))
+    assert claim.look(claim.read_claim(root), B, MEMBERS, force=True) == TAKE
+    assert claim.take(root, B)
     f = song_file("one")
     p = apply.Plan(steps=(apply.Step(apply.PLACE, "x.flac", ("x.flac", f.hash),
                                      now=apply.row_of("x.flac", f), file=f),))  # fmt: skip
     ran = apply.run(p, folder, {}, apply.asides.Aside(), library=LIBRARY, computer=A, now=T)
     assert ran.stopped == apply.CLAIM and ran.done == ()
     assert not os.path.exists(folder.batch_path) and os.listdir(root) == [".musikata"]
-    _, now = claim.look(Watch(), claim.read_claim(root), A, MEMBERS, now=0.0)
-    assert now == THEIRS
+    assert claim.look(claim.read_claim(root), A, MEMBERS) == THEIRS
 
 
 def test_the_taker_carries_on_the_log_and_the_record():

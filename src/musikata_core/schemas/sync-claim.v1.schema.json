@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/MojoKata/MusiKata/schemas/sync-claim.v1.schema.json",
-  "title": "claim.json, .musikata/sync/claim.json: which computer syncs a music folder, and the counter it raises each minute; a sharer takes it once the counter has stood still for 10 minutes by its own clock (A8.18)",
+  "title": "claim.json, .musikata/sync/claim.json: which computer syncs a music folder, written as its library opens and removed as it closes; one found is settled by asking that computer, by the claim's id (A8.18)",
   "type": "object",
   "properties": {
     "format": {
@@ -10,16 +10,14 @@
     "computer": {
       "$ref": "#/$defs/uuid"
     },
-    "counter": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
+    "id": {
+      "$ref": "#/$defs/uuid"
     }
   },
   "required": [
     "format",
     "computer",
-    "counter"
+    "id"
   ],
   "$defs": {
     "uuid": {

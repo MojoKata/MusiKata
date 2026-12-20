@@ -79,6 +79,8 @@ def card(given, peak=sync_app.NO_PEAK):
         (replica.SYNCED, folder(lines=(line(),)), {}, Peak(), ("Fully synced", "", False)),
         (replica.CLAIMED, folder(), {"claimed_by": "Desktop"}, Peak(),
          ("Synced by Desktop", "faint", False)),
+        (replica.CLAIMED, folder(), {"claimed_by": "Desktop", "claim_away": True}, Peak(),
+         ("Desktop, which syncs this folder, can't be reached", "warn", False)),
         (replica.PAUSED, folder(paused=True), {}, Peak(), ("Paused", "faint", False)),
         (replica.ROOM, folder(room_short=18 * GB), {}, Peak(),
          ("Stopped: disk nearly full. 18.0 GB more needed.", "warn", False)),
@@ -263,10 +265,33 @@ def test_the_rows_of_sending_the_limit_and_the_shared_folder_show_while_paired()
         "tip": "Sync this folder from this computer now; Desktop stops before its next batch",
     }  # fmt: skip
     assert not claimed["sending"]["shown"] and not claimed["limit"]["shown"]  # nothing of its own
+    gone = page_of(paired(replica.CLAIMED, claimed_by="desktop", claim_away=True), shown(), NOW,
+                   ZONE)  # fmt: skip
+    assert (gone["shared"]["lead"], gone["shared"]["line"]) == (
+        "Desktop can't be reached.",
+        "It was syncing this folder. If it no longer does, sync here.",
+    )
     readonly = page_of(paired(replica.CLAIMED, claimed_by="desktop"),
                        shown(blocked=sync_app.READ_ONLY), NOW, ZONE)  # fmt: skip
     assert not readonly["shared"]["shown"] and not readonly["sending"]["shown"]
     assert sync_app.limit_text(2.5) == "2.5" and sync_app.limit_text(None) == ""
+
+
+def test_a_shared_folders_claim_is_said_once_away_and_once_taken():
+    """R20.20: the other sharer that can't be reached is said once while its claim stands, its
+    connection coming and going; the claim taken as it said it syncs the folder no longer, once."""
+    held = paired(replica.CLAIMED, claimed_by="desktop")
+    away = paired(replica.CLAIMED, claimed_by="desktop", claim_away=True)
+    mine, took = paired(), paired(took_from="desktop")
+    told, heard = "", []
+    before = None
+    for after in (held, away, away, held, away, mine, held, away, took, took):
+        words, told = sync_app.claim_said(before, after, told)
+        heard.append(words)
+        before = after
+    gone = "Desktop was syncing this folder and can't be reached. To sync it here: Settings › Sync"
+    now_here = "Desktop no longer syncs this folder: this computer does now"
+    assert heard == ["", gone, "", "", "", "", "", gone, now_here, ""]
 
 
 def test_the_song_that_stopped_is_the_one_playing_before_another_or_none():

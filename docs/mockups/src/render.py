@@ -5858,8 +5858,8 @@ def s06_settings_sync(p):
                               ("This computer sends and receives nothing itself.", "muted")], 12,
          w=cw - bw - 24)
     button(p, cx + cw - bw - 4, iy + 34, "Sync here", "ghost", h=32, w=bw, size=12.5)
-    para(p, cx + 4, iy + 80, cw - 8, "Its card's sync icon is faint, its tooltip \"Synced by Studio-PC\" "
-         "(L39). Sync here takes the claim at once; Studio-PC stops before its next batch.",
+    para(p, cx + 4, iy + 80, cw - 8, "With no connection to it: \"Studio-PC can't be reached. It was syncing "
+         "this folder. If it no longer does, sync here.\", and its card's sync icon (L39) is amber.",
          12, "faint")
 
 

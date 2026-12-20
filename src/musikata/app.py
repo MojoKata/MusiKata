@@ -1038,10 +1038,12 @@ def write_options(live: Live) -> dict[str, Any]:
 def follow_sync(sync: Sync, library: Library, player: Player, changes: ChangeHistory) -> None:
     """Sync's engine told what it follows (A8.19): each scan of the folder ended (sync scans it
     too), the song that stopped playing (its changes set aside tried again, A8.17); and Change
-    history given the cluster's names for the received batches' lines (X11)."""
+    history given the cluster's names for the received batches' lines (X11), and the message bar
+    what sync says of a shared folder's claim (R20.20)."""
     library.scanEnded.connect(sync.scanned)
     player.nowPlaying.connect(sync.playing)
     sync.membersChanged.connect(changes.set_members)
+    sync.said.connect(changes.say)
 
 
 _NETWORK: list[bool] = []  # whether the system's network information was asked for, once

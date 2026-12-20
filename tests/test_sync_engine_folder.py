@@ -415,7 +415,7 @@ def test_a_list_of_songs_new_to_the_playlist_gets_lines_of_its_own(tmp_path):
 def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):  # noqa: F811
     """S8's journal attached (a save logged goes across, its record brought up with the
     fingerprint it had), a color into cluster.json, the claim another sharer holds ("Synced
-    by") and Sync from this computer, Pause and the limit, Retry, a song stopping."""
+    by") and Sync here, Pause and the limit, Retry, a song stopping."""
     j = journals.Journal(now_ms=lambda: 0, name=lambda: "Studio")
     studio_folder = music(tmp_path, "Studio", LIB)
     for i, path in enumerate(SONGS):
@@ -449,11 +449,12 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
                       in studio.state().colors)  # fmt: skip
     laptops = lambda: settings.read_root(settings.root_path(l_root))[0] or ""  # noqa: E731
     assert advancing(studio, lambda: '"history_days": 30' in laptops())
-    # the claim: Laptop's in Studio's folder (a folder they share): Synced by Laptop
-    claim_file = os.path.join(store.sync_dir(s_root), "claim.json")
-    with open(claim_file, "w") as f:
-        json.dump({"format": 1, "computer": IDS["Laptop"], "counter": 9}, f)
+    # the claim: the one Laptop syncs under, in Studio's folder (a folder they share), which
+    # Laptop, asked, says it does: Synced by Laptop
+    claim_file = claim.claim_path(s_root)
+    shutil.copy(claim.claim_path(l_root), claim_file)
     assert advancing(studio, lambda: studio.state().claimed_by == IDS["Laptop"])
+    assert wait_until(lambda: studio.call(lambda: studio._claim_answer is not None))
     assert studio.state().doing == "claimed"
     assert not j.log([journals.Wrote(logs.SETTINGS, {"setting": "a.b", "value": 1})]).entries
     assert os.path.exists(os.path.join(store.sync_dir(s_root), "shared", f"{IDS['Studio']}.json"))
@@ -467,10 +468,9 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
             dataclasses.replace(studio.replica.record, computer=IDS["Laptop"]),
         )
     )
+    stranger = "eeeeeeee-0000-4000-8000-000000000000"
     with open(claim_file, "w") as f:
-        json.dump(
-            {"format": 1, "computer": "eeeeeeee-0000-4000-8000-000000000000", "counter": 1}, f
-        )
+        json.dump({"format": 1, "computer": stranger, "id": stranger}, f)
     assert advancing(studio, lambda: studio.replica.record.computer == IDS["Studio"])
     # a sharer's saves in its own file, read before a scan and logged as its entries
     assert claim.save(
@@ -494,6 +494,99 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
     assert wait_until(lambda: not laptop.state().folder.paused and laptop.config.limit == 5)
     copies = dict(laptop.state().copies)
     assert copies[IDS["Studio"]] in ("synced", "syncing")
+
+
+@slow
+def test_a_shared_folders_claim_is_settled_by_asking_its_holder(make, tmp_path):  # noqa: F811
+    """A8.18, R20.20: the claim written as the library opens; another's, left by a crash, whose
+    holder says it doesn't sync this folder, taken and said; one it does sync under left, even
+    once it can't be reached, for an hour; let go of as its library closes, and taken then."""
+    studio, laptop = paired_with_songs(make, tmp_path)
+    s_root, l_root = studio._root.root, laptop._root.root
+    mine, theirs = claim.read_claim(s_root).claim, claim.read_claim(l_root).claim
+    assert mine.computer == IDS["Studio"] and theirs.computer == IDS["Laptop"]
+
+    def hold(own):
+        with open(claim.claim_path(s_root), "w") as f:
+            json.dump(claim.Claim(IDS["Laptop"], own).to_file(), f)
+
+    # left by a crash: Laptop runs, and syncs another folder under another claim
+    hold("22222222-0000-4000-8000-000000000001")
+    assert advancing(studio, lambda: studio.state().took_from == IDS["Laptop"])
+    taken = claim.read_claim(s_root).claim
+    assert taken.computer == IDS["Studio"] and taken.id != mine.id  # a claim of its own
+    assert studio.state().claimed_by == "" and not studio.replica.theirs
+
+    # the one it syncs under: left; and read, not written, a minute after
+    hold(theirs.id)
+    assert advancing(studio, lambda: studio.state().claimed_by == IDS["Laptop"])
+    assert wait_until(lambda: studio.call(lambda: studio._claim_answer is not None))
+    assert studio.state().took_from == "" and not studio.state().claim_away
+    stamp = os.stat(claim.claim_path(l_root)).st_mtime_ns
+    looked = laptop.call(lambda: laptop._claim_at)
+    assert advancing(studio, lambda: laptop.call(lambda: laptop._claim_at) > looked)
+    assert os.stat(claim.claim_path(l_root)).st_mtime_ns == stamp
+
+    # its library closed: its own claim is let go of; the one in this folder, as a crash leaves it
+    laptop.close()
+    ENGINES.remove(laptop)
+    assert claim.read_claim(l_root) == claim.Found(None, claim.MISSING)
+    assert advancing(studio, lambda: studio.state().claim_away, step=20.0)
+    studio.clock.offset += 3600
+    looked = studio.call(lambda: studio._claim_at)
+    assert wait_until(lambda: studio.call(lambda: studio._claim_at) > looked)
+    assert claim.read_claim(s_root).claim == theirs and studio.state().claimed_by == IDS["Laptop"]
+
+    # let go of there too (a shared folder is one): taken at the next look, with nothing to say
+    os.remove(claim.claim_path(s_root))
+    assert advancing(studio, lambda: studio.state().claimed_by == "")
+    assert studio.state().took_from == "" and not studio.state().claim_away
+    folder_ = studio._root
+    studio.close()
+    ENGINES.remove(studio)
+    assert claim.read_claim(s_root) == claim.Found(None, claim.MISSING)
+
+    # left by a crash of this computer's own: it goes on under the same claim
+    own = claim.take(s_root, IDS["Studio"])
+    again = engine(make, "Studio", folder_)
+    assert wait_until(lambda: again.call(lambda: again._claim_id) == own)
+    assert claim.read_claim(s_root).claim == claim.Claim(IDS["Studio"], own)
+
+
+def test_a_claim_is_answered_for_only_while_its_folder_is_there(make, tmp_path):  # noqa: F811
+    """A8.18: a drive pulled out may be in the computer that asks: its claim another's, or the
+    folder gone, this computer says it syncs it no longer; and no claim is written in the place of
+    a folder that is gone."""
+    studio, _ = paired_with_songs(make, tmp_path)
+    root = studio._root.root
+    own = claim.read_claim(root).claim.id
+    syncs = lambda i: studio.call(lambda: studio._syncs_under(i))  # noqa: E731
+    assert syncs(own) and not syncs("") and not syncs("22222222-0000-4000-8000-000000000001")
+    assert claim.take(root, IDS["Laptop"])
+    assert not syncs(own)
+    assert claim.take(root, IDS["Studio"], own) and syncs(own)
+    os.rename(root, f"{root}-away")
+    assert not syncs(own)
+    studio.call(studio._look_at_claim)
+    assert not os.path.exists(claim.claim_path(root)) and studio.state().claimed_by == ""
+
+
+def test_a_question_or_an_answer_not_of_its_shape_ends_the_connection(tmp_path):
+    from musikata_core.sync import session
+    from musikata_core.sync.engine import Config, Engine
+
+    ended = []
+
+    class Net:
+        def end(self, link, reason):
+            ended.append((link, reason))
+
+    root = music(tmp_path, "Studio", LIB)  # noqa: F811
+    e = Engine(str(tmp_path / "settings"), IDS["Studio"], Config(), root=root)
+    e.net = Net()
+    e._claim_said("a", {"type": claim.ASK, "id": 7})
+    e._claim_said("b", {"type": claim.SAID, "id": "", "syncing": "yes"})
+    assert ended == [("a", session.BROKEN), ("b", session.BROKEN)]
 
 
 def test_a_sharers_save_goes_to_its_own_file_or_says_why_not(tmp_path):

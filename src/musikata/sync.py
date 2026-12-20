@@ -668,6 +668,13 @@ LIMIT_UNITS = ("Off", "MB/s")  # the speed limit's menu (S06)
 LIMIT_DEFAULT = 5.0  # MB/s, when MB/s is chosen with no number typed before
 SHARED_TIP = "Sync this folder from this computer now; {name} stops before its next batch"
 SHARED_LINE = "This computer sends and receives nothing itself."  # R20.20, S06's inset
+# R20.20: the sharer whose claim it is can't be reached, so it can't be asked whether it syncs the
+# folder still: the row's words, the card's, and the message, once
+AWAY_LEAD = "{name} can't be reached."
+AWAY_LINE = "It was syncing this folder. If it no longer does, sync here."
+AWAY_CARD = "{name}, which syncs this folder, can't be reached"
+AWAY_SAID = "{name} was syncing this folder and can't be reached. To sync it here: Settings › Sync"
+TOOK_SAID = "{name} no longer syncs this folder: this computer does now"
 FILLING = "Receiving the library's song list"  # a fill before its first file (R20.18)
 BACK_IN = "Comparing this library with the other computers"  # compared back in (R20.14)
 RAISED = "Stopped: changes couldn't be applied. They're tried again at the next scan."
@@ -761,7 +768,10 @@ def doing_of(state: engine.State, names: Mapping[str, str], peak: Peak) -> tuple
     if folder is None or not doing:
         return "", "", False
     if doing == replica.CLAIMED:
-        return f"Synced by {names.get(state.claimed_by.lower(), UNKNOWN)}", "faint", False
+        name = names.get(state.claimed_by.lower(), UNKNOWN)
+        if state.claim_away:
+            return AWAY_CARD.format(name=name), "warn", False
+        return f"Synced by {name}", "faint", False
     if doing == replica.PAUSED:
         return PAUSED, "faint", False
     if doing == replica.ROOM:
@@ -893,13 +903,34 @@ def limit_row(config: settings.Sync, typed: Mapping[str, str], paired: bool) -> 
 
 def shared_row(state: engine.State | None) -> dict[str, Any]:
     """A shared folder another sharer syncs (R20.20, S06's inset): "Synced by Studio-PC." and
-    what that means, with Sync here, which takes the claim at once."""
+    what that means, with Sync here, which takes the claim at once; or that the other can't be
+    reached, and what to do about it."""
     claimed = state.claimed_by if state is not None else ""
     if not claimed or state is None:
         return {"shown": False, "lead": "", "line": "", "tip": ""}
     name = names_of(state).get(claimed.lower(), UNKNOWN)
-    return {"shown": True, "lead": f"Synced by {name}.", "line": SHARED_LINE,
+    lead, line = f"Synced by {name}.", SHARED_LINE
+    if state.claim_away:
+        lead, line = AWAY_LEAD.format(name=name), AWAY_LINE
+    return {"shown": True, "lead": lead, "line": line,
             "tip": SHARED_TIP.format(name=name)}  # fmt: skip
+
+
+def claim_said(before: engine.State | None, state: engine.State, told: str) -> tuple[str, str]:
+    """What is said of a shared folder's claim as `state` follows `before` (R20.20), "" for nothing,
+    and the sharer now told of as away (`told`, the one before): that it can't be reached, once
+    while its claim stands, however often its connection comes and goes; and that this computer
+    took the claim over, as the other said it syncs the folder no longer."""
+    names = names_of(state)
+    took = state.took_from
+    if took and (before is None or before.took_from != took):
+        return TOOK_SAID.format(name=names.get(took.lower(), UNKNOWN)), ""
+    if not state.claimed_by:
+        return "", ""
+    if state.claim_away and told != state.claimed_by:
+        name = names.get(state.claimed_by.lower(), UNKNOWN)
+        return AWAY_SAID.format(name=name), state.claimed_by
+    return "", told if told == state.claimed_by else ""
 
 
 def stopped_playing(before: str, now: str) -> str:
@@ -987,6 +1018,7 @@ class Sync(QObject):
     changed = Signal()
     requested = Signal()  # a request came up (X09): the app opens the window over it
     membersChanged = Signal(object)  # noqa: N815  # the cluster's names by id, as they change
+    said = Signal(str)  # a short message for the window (R6.7): of a shared folder's claim
     indexMoved = Signal()  # noqa: N815  # the folder took another library id: opened again
     _arrived = Signal(object)  # a State, from the sync thread
     _reached = Signal()  # "never reached" cleared, from the sync thread
@@ -1018,6 +1050,7 @@ class Sync(QObject):
         self._state: engine.State | None = None
         self._question: dict[str, Any] | None = None  # Unpair's, while it asks (S12)
         self._moved = False  # the index moved under another id, said once
+        self._told = ""  # the sharer said to be away (`claim_said`)
         self._last_limit = config.limit or LIMIT_DEFAULT  # MB/s, for MB/s chosen again
         self._playing = ""  # the song playing, by its full path ("" for none)
         self._pinned = False  # the card's tooltip shown without the pointer (a tour's L39)
@@ -1061,6 +1094,9 @@ class Sync(QObject):
         names = names_of(state)
         if names != names_of(before):
             self.membersChanged.emit(names)
+        words, self._told = claim_said(before, state, self._told)
+        if words:
+            self.said.emit(words)
         peak = peak_after(self._shown.peak, state.folder)
         if peak != self._shown.peak:
             self._shown = replace(self._shown, peak=peak)
