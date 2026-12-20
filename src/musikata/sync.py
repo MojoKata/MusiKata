@@ -400,9 +400,10 @@ def panel_of(shown: engine.Shown | None) -> dict[str, Any]:
     """The pairing panel (`shown.calling`, S09, S10) or the request (X09) as QML shows it, from
     what the engine shows of the pairing: its title, the computer and its address, the request's
     line under its question and its name-clash warning, the words and the line under them while
-    they are compared, and a status (`reaching`, `waiting`, `paired` or `ended`) with its line and
-    what follows; its buttons: Pair while the words are compared, Cancel until it is over, then
-    Done once paired or Close once it ended. A pairing over with nothing to say is closed (a side
+    they are compared, and a status (`reaching`, `waiting`, `asking`, `paired` or `ended`) with its
+    line and what follows; its buttons: Pair while the words are compared, Combine while it asks to
+    (S13), Cancel until it is over, then Done once paired or Close once it ended. A pairing over
+    with nothing to say is closed (a side
     that never pressed Pair closes without a word, R20.10)."""
     if shown is None or (shown.over and not shown.lines):
         return dict(CLOSED_PANEL)
@@ -414,7 +415,9 @@ def panel_of(shown: engine.Shown | None) -> dict[str, Any]:
     elif stage == pairing.Stage.WAITING.value:
         status, line = "waiting", pairing.waiting_text(name)
     elif stage == pairing.Stage.EXCHANGING.value:
-        status, line = "waiting", EXCHANGING.format(name=name)
+        status, line = "waiting", lines[0] or EXCHANGING.format(name=name)
+    elif stage == pairing.Stage.ASKING.value:
+        status, line, after = "asking", lines[0], lines[1]
     elif stage == pairing.Stage.PAIRED.value:
         status, line, after = "paired", lines[0], lines[1]
     elif stage == pairing.Stage.ENDED.value:
@@ -439,6 +442,7 @@ def panel_of(shown: engine.Shown | None) -> dict[str, Any]:
         "lineDetail": after,
         "pill": pairing.PAIRED_PILL if status == "paired" else "",
         "pair": stage == pairing.Stage.WORDS.value,
+        "combine": status == "asking",
         "cancel": not shown.over,
         "close": "Done" if status == "paired" else "Close" if status == "ended" else "",
         "serial": shown.serial,  # what its buttons name: a press for another is let go
@@ -1324,6 +1328,12 @@ class Sync(QObject):
             self._engine.answer(engine.PAIR, serial)
 
     @Slot(int)
+    def combine(self, serial: int) -> None:
+        """Combine pressed on the panel of `serial` (R20.22, S13): the two libraries made one."""
+        if self._engine is not None:
+            self._engine.answer(engine.COMBINE, serial)
+
+    @Slot(int)
     def cancel(self, serial: int) -> None:
         """Cancel on the panel or the request showing the pairing `serial` (R20.10), or Done or
         Close once it is over: the pairing canceled if it isn't over (a request's caller ignored
@@ -1440,7 +1450,7 @@ class Sync(QObject):
             self._engine.stopped_playing(stopped)
 
     def retry(self, paths: Iterable[str] = ()) -> None:
-        """Retry (R20.23, #180's panel): the changes set aside at `paths` (none: all) tried
+        """Retry (R20.23): the changes set aside at `paths` (none: all) tried
         again."""
         if self._engine is not None:
             self._engine.retry(paths)

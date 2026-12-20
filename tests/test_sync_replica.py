@@ -1925,3 +1925,19 @@ def test_a_folder_whose_record_is_lost_is_compared_and_never_begun_anew(who):
     assert c.plans[-1].back_in and not c.replica.record.compare
     assert [x.songs[0][0] for x in of(c, "alone")] == ["Mine/new.flac"]
     assert w.disk(who)[A][1]["year"] == 1901
+
+
+def test_a_folder_that_joins_takes_the_librarys_settings_and_later_changes_go_each_way():
+    """R20.22, R13.9: what the founder's settings were as it founded it is in its base. Why: only
+    later changes were sent, so each folder that joined wrote its files its own way."""
+    w = World(2, 103)
+    w.found(0, SONGS, settings={"tags.history_days": 60, "tags.articles": ["The"]})
+    w.empty(1)
+    w.copy(1).values["setting", "tags.history_days"] = 10
+    w.connect(0, 1)
+    w.settle()
+    assert w.copy(1).values["setting", "tags.history_days"] == 60
+    assert w.copy(1).values["setting", "tags.articles"] == ["The"]
+    w.value(1, logs.SETTINGS, {"setting": "tags.history_days", "value": 7})
+    w.settle()
+    assert w.copy(0).values["setting", "tags.history_days"] == 7

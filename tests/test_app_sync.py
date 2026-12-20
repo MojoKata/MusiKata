@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import threading
+import types
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
@@ -778,8 +779,10 @@ ENDINGS = [
     (pairing.Ending(pairing.NO_ROOM, filled_here=True, needed=212 * 10**9, free=180 * 10**9),
      "212 GB needed, 180 GB free",
      "There isn't room here for Desktop's library. Nothing was written."),
-    (pairing.Ending(pairing.ANOTHER_LIBRARY), "This folder holds another library.",
-     "Pairing it with Desktop's comes in a later version."),
+    (pairing.Ending(pairing.UNANSWERED, pressed=True, they_pressed=True, asked=True),
+     "Combine wasn't answered", "Nothing changed."),
+    (pairing.Ending(pairing.UNANSWERED, calling=False, pressed=True, they_pressed=True, asked=True),
+     "Desktop didn't answer", "Nothing changed."),
     (pairing.Ending(pairing.ANOTHER_CLUSTER), "This folder's library syncs with other computers.",
      "Unpair it there first."),
     (pairing.Ending(pairing.ANOTHER_CLUSTER, calling=False),
@@ -1841,3 +1844,24 @@ def test_a_folder_let_back_in_is_logged_as_an_inclusion(tmp_path):
     assert len(journal.logged) == 1
     open(os.path.join(root, "Live", ".musikataignore"), "w").close()
     assert app.unignored(root, "Live", None)
+
+
+def test_two_libraries_are_asked_to_become_one_with_combine_and_cancel():
+    """R20.22, S13: the computer that asked; the other's request says what it waits for."""
+    asked = panel("asking", lines=("Desktop's library and this one will become one", "1,020 …"))
+    got = sync_app.panel_of(asked)
+    assert (got["status"], got["line"], got["lineDetail"]) == ("asking", *asked.lines)
+    assert (got["combine"], got["cancel"], got["pair"], got["close"]) == (True, True, False, "")
+    waits = sync_app.panel_of(panel("exchanging", False, ["Waiting for Desktop to combine them"]))
+    assert waits["line"] == "Waiting for Desktop to combine them" and not waits["combine"]
+    assert sync_app.panel_of(panel("exchanging"))["line"]  # the facts on their way
+
+
+def test_combine_answers_the_pairing_shown(qapp):
+    told = []
+    made = types.SimpleNamespace(answer=lambda *a: told.append(a), start=lambda: None,
+                                 close=lambda: None)  # fmt: skip
+    sync = Sync(settings.Sync(on=True), "Laptop", lambda *a: made)
+    sync.combine(7)
+    assert told == [(engine.COMBINE, 7)]
+    sync.close()

@@ -68,7 +68,7 @@ applied more of some log keeps it, its entries landing over the base. Once it ha
 the sender had (`caught_up`), it plans what it holds against the library they land (`plan`): a
 file it lacks is fetched by path and whole hash, logging nothing; one it holds alike agrees; one
 that differs (in fields, in place, as another file at its path, or a name another file of the
-library takes on a filesystem that sets case aside) is held for the comparison (#180 lists it);
+library takes on a filesystem that sets case aside) is held for the comparison (`compare`);
 and one only it holds is offered to the others, or, compared back in, listed on it alone
 (R20.14). Nothing in a plan deletes or writes over a file."""
 
@@ -1041,7 +1041,7 @@ class Assembler:
 
 @dataclass(frozen=True)
 class Held:
-    """A file the snapshot and the receiver hold otherwise, held for the comparison (#180): the
+    """A file the snapshot and the receiver hold otherwise, held for the comparison (`compare`): the
     sender's row, the receiver's (None when the name clashes with another of the snapshot's), and
     how: "tags" (one path, one ident, other fields), "place" (one ident at two paths), "file"
     (two idents at one path) or "name" (two of the snapshot's paths one name where case is set

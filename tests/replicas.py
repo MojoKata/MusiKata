@@ -146,9 +146,13 @@ class World:
         assert c is not None
         return c
 
-    def found(self, i: int, files: dict[str, merge.File]) -> Copy:
-        """Copy `i` founds the library: its folder, scanned, is the merge base."""
+    def found(
+        self, i: int, files: dict[str, merge.File], settings: dict[str, Any] | None = None
+    ) -> Copy:
+        """Copy `i` founds the library: its folder, scanned, with its settings, is the merge
+        base."""
         c = self._make(i, files, True)
+        c.values |= {(merge.SETTING, k): v for k, v in (settings or {}).items()}
         self.scan(i)
         return c
 
@@ -293,8 +297,10 @@ class World:
         self.clock.ms += 1
         started = self.clock.ms + T0_MS
         self.clock.ms += 1
+        own = {k: v for (scope, k), v in c.values.items() if scope == merge.SETTING}
         scan = replica.Scan(started, rows, excluded=sorted(c.ignored),
-                            whole=lambda p: c.disk.files[p].sha256)  # fmt: skip
+                            whole=lambda p: c.disk.files[p].sha256,
+                            settings=own if c.replica.founding else {})  # fmt: skip
         self._take(i, c.replica.scanned(scan))
 
     def says(self, i: int, kind: str, *changes: dict[str, Any], **more: Any) -> Any:

@@ -55,7 +55,7 @@ while it has no base yet, and is asked again after ASK_AGAIN_S. The base taken, 
 on from its positions (`record.carry_on`), the entries come by the exchange; once caught up
 (`record.caught_up`), what the folder holds is planned against the library (`record.plan`): what
 differs held for the comparison (`aside.LISTING`), what only it holds left as it is, and the plan
-handed to `on_plan` (#180's comparison). Nothing is deleted or written over.
+handed to `on_plan`, and the comparison logged (`_compared`). Nothing is deleted or written over.
 
 **What the app shows** (A8.19, R20.6, R20.7): `shown()` gives each copy's line (connected,
 syncing, what it lacks of this copy's log, too far behind, a newer format, compared back in) and
@@ -128,6 +128,12 @@ class Base:
     fill: Mapping[str, tuple[int, str]] | None = None
     back: bool = False
     by: str = ""  # the computer whose snapshot it is: what the comparison names (R20.22)
+
+
+def starting(scan: Scan) -> dict[tuple[str, str], Any]:
+    """The values a library starts with beside its files: its first computer's settings, which a
+    folder that joins takes (R20.22), each change since an entry of the log."""
+    return {(merge.SETTING, k): v for k, v in sorted(scan.settings.items())}
 
 
 def library_of(
@@ -497,8 +503,8 @@ class _Link:
 class Scan:
     """What a scan found (A8.12): when it began (UTC ms, `record.stale`), every file it doesn't skip
     as the record's rows, the paths R2.10.1's question holds, the folders it couldn't reach, those
-    excluded and included again, each sharer's saves (`claim.read_saves`, by its computer), and
-    a song's whole hash when its row hasn't it."""
+    excluded and included again, each sharer's saves (`claim.read_saves`, by its computer), a
+    song's whole hash when its row hasn't it, and the root's settings as it founds a library."""
 
     started: int
     rows: Mapping[str, Row]
@@ -508,6 +514,7 @@ class Scan:
     included: Collection[str] = ()
     saves: Mapping[str, claim.Saves] = field(default_factory=dict)
     whole: Callable[[str], str | None] | None = None
+    settings: Mapping[str, Any] = field(default_factory=dict)  # the root's, as it founds
 
 
 @dataclass(frozen=True)
@@ -684,7 +691,7 @@ class Replica:
     before the log); `name()` its display name, `names()` the members' by id, `members()` the
     other members' ids; `synced()` and `keep_synced(identity)` the log identity its index keeps
     (A2.9); `history(entry)` writes a Change history entry; `blobs()` the pictures held;
-    `on_plan(plan)` a fill's plan (#180's comparison); `grew()` the log grew here;
+    `on_plan(plan)` a fill's plan; `grew()` the log grew here;
     `drop_log(chain)` removes a log's files below its base, its marks saved first, and
     `save_marks(chain)` keeps its marks (`store.LogFiles`')."""
 
@@ -1517,11 +1524,13 @@ class Replica:
             whole = scan.whole or (lambda p: None)
             rows = {p: r if r.sha256 else replace(r, sha256=whole(p)) for p, r in rows.items()}
             rows = {p: r for p, r in rows.items() if r.sha256}
-            self.base = Base(library_of(rows), {})
+            self.base = Base(library_of(rows, starting(scan)), {})
             if not self.save_base(self.base):
                 log.warning("base.json couldn't be written")
         self.keep_synced(self.log.own)
-        self.keep_record(record.start(self.library, self.log.own, self.computer, rows.values()))
+        rec = record.start(self.library, self.log.own, self.computer, rows.values())
+        held = starting(scan) if self.base is not None and not self.log.applied else {}
+        self.keep_record(with_values(rec, held) if held else rec)  # its own store's already
 
     def _rebase(self, scan: Scan) -> None:
         """A founder's lost base made again (M4, decided Dec 12): no member had one to give, so
@@ -1536,7 +1545,7 @@ class Replica:
             fp = self.log.fingerprint_at(k, n)
             if n and fp is not None:
                 seen[k] = (n, fp)
-        self.base = Base(library_of(rows), seen)
+        self.base = Base(library_of(rows, starting(scan)), seen)
         if not self.save_base(self.base):
             log.warning("base.json couldn't be written")
         log.warning("no member had a merge base: this founder's folder is the base again")

@@ -874,6 +874,7 @@ class Facts:
     free: int
     holds: bool = False
     alone: bool = False
+    songs: int = 0  # the library's, for R20.22's question (absent when none)
 
     @classmethod
     def parse(cls, message: Message) -> Facts:
@@ -891,6 +892,7 @@ class Facts:
             _int(message, "free", 0, MAX_FILE),
             _bool(message, "holds") if "holds" in message else False,
             _bool(message, "alone") if "alone" in message else False,
+            _int(message, "songs", 0, MAX_FILE) if "songs" in message else 0,
         )
 
     def to_wire(self) -> Message:
@@ -904,7 +906,23 @@ class Facts:
             out["holds"] = True
         if self.alone:
             out["alone"] = True
+        if self.songs:
+            out["songs"] = self.songs
         return out
+
+
+@dataclass(frozen=True)
+class Combine:
+    """Combine pressed on the caller (R20.22): the two libraries made one, the joining goes on."""
+
+    type: ClassVar[str] = "combine"
+
+    @classmethod
+    def parse(cls, message: Message) -> Combine:
+        return cls()
+
+    def to_wire(self) -> Message:
+        return {"type": self.type}
 
 
 @dataclass(frozen=True)
@@ -925,9 +943,9 @@ class Joined:
         return {"type": self.type, "name": self.name}
 
 
-PairingKind = Commit | Reveal | Confirm | Facts | Records | Joined
+PairingKind = Commit | Reveal | Confirm | Facts | Combine | Records | Joined
 PAIRING_KINDS: dict[str, type[PairingKind]] = {
-    k.type: k for k in (Commit, Reveal, Confirm, Facts, Records, Joined)
+    k.type: k for k in (Commit, Reveal, Confirm, Facts, Combine, Records, Joined)
 }
 
 

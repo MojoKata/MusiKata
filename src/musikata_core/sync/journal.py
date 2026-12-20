@@ -297,6 +297,15 @@ def _flat(data: Mapping[str, Any], at: str = "") -> dict[str, Any]:
     return out
 
 
+def settings_of(root: str) -> dict[str, Any]:
+    """The root's settings as its settings.json holds them, by their paths in it: what the library
+    starts with as its first computer founds it (R20.22), each change since being an entry."""
+    from musikata_core import settings
+
+    text, _ = settings.read_root(settings.root_path(root))
+    return _flat(settings.parse_root(text).data) if text is not None else {}
+
+
 def settings_changed(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Wrote]:
     """The root's settings changed (R13.9), from its `settings.json` as it was to as written: a
     `settings` change per setting whose value differs, by its path in the file, a setting gone

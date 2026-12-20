@@ -26,7 +26,7 @@ import pytest
 from waits import WAIT_S
 
 from musikata_core.sync import cluster, engine, keys, lan, pairing, peers, session, store
-from musikata_core.sync.engine import CANCEL, CLOSE, PAIR, Config, Engine, RootFolder
+from musikata_core.sync.engine import CANCEL, CLOSE, COMBINE, PAIR, Config, Engine, RootFolder
 
 pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
 slow = pytest.mark.slow
@@ -421,10 +421,18 @@ def paired(a, b):
     assert wait_until(lambda: b.state().request.stage == "paired")
 
 
-def pair_by_address(a, b, a_name, b_name):
+def pair_by_address(a, b, a_name, b_name, combine=False):
     a.add_address("127.0.0.1", port_of(b))
     found(a, b_name)
     a.pair(FPS[b_name])
+    if combine:  # two libraries (R20.22): the one that asked, asked in turn
+        words_on_both(a, b)
+        a.answer(PAIR)
+        b.answer(PAIR)
+        assert wait_until(lambda: stage(a) == "asking")
+        a.answer(COMBINE)
+        assert wait_until(lambda: stage(a) == "paired")
+        return
     paired(a, b)
 
 
@@ -674,18 +682,35 @@ def test_a_cluster_json_that_cant_be_written_leaves_the_folders_id_and_marks_as_
 
 
 @slow
-def test_another_library_ends_after_the_words_and_nothing_is_written(make, tmp_path):
+@pytest.mark.parametrize("choice", [COMBINE, CANCEL])
+def test_two_libraries_are_made_one_only_once_the_computer_that_asked_combines(
+    make, tmp_path, choice
+):
+    """R20.22, S13: Studio asked; Laptop waits, and learns of it as it is paired, its folder
+    taking Studio's library id, or canceled, nothing written on either."""
     studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
     laptop = make("Laptop", music(tmp_path, "Laptop", songs=["b.mp3"]))
+    was = laptop._root.library()
     studio.add_address("127.0.0.1", port_of(laptop))
     found(studio, "Laptop")
     studio.pair(FPS["Laptop"])
     words_on_both(studio, laptop)
     studio.answer(PAIR)
     laptop.answer(PAIR)
-    assert wait_until(lambda: stage(studio) == "ended")
-    assert studio.state().pairing.lines[0] == "This folder holds another library."
+    assert wait_until(lambda: stage(studio) == "asking")
+    assert studio.state().pairing.lines[0] == "Laptop's library and this one will become one"
+    assert wait_until(lambda: laptop.state().request.lines == (
+        "Waiting for Studio to combine the two libraries",))  # fmt: skip
     assert on_disk(studio).records is None and on_disk(laptop).records is None
+    studio.answer(choice)
+    if choice == CANCEL:
+        assert wait_until(lambda: laptop.state().request.lines[:1] == ("Studio canceled",))
+        assert laptop._root.library() == was != LIB and on_disk(laptop).records is None
+        return
+    assert wait_until(lambda: stage(studio) == "paired")
+    assert wait_until(lambda: laptop.state().request.stage == "paired")
+    assert studio.state().pairing.lines[1].startswith("Comparing ")
+    assert laptop._root.library() == LIB and on_disk(laptop).records is not None
 
 
 @slow

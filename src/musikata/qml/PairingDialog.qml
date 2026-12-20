@@ -9,7 +9,8 @@ import "."
 // 'Desktop'?", "From 192.168.1.37" on its own line, what it means, and the name-clash warning in
 // amber. Both show
 // the three words, large, and the line under them while they are compared; then the wait, Paired
-// in green with the room line, or why it ended in amber. Pair while the words are compared, Cancel
+// in green with the room line, or why it ended in amber. Where the two folders hold different
+// libraries, the panel then asks to combine them (S13-sync-combine): Cancel and Combine. Pair while the words are compared, Cancel
 // until it is over, then Done or Close; the request's Cancel is its default button, rightmost and
 // filled, which Enter presses. Escape cancels or closes. What it shows and does is the bridge's
 // (musikata.sync: `panelShown` or `requestShown`, `pair` and `cancel`); this only lays it out.
@@ -170,9 +171,9 @@ Item {
                 width: parent.width
                 height: visible ? statusWords.height + 24 : 0
                 radius: 10
-                color: status === "paired" ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.12)
+                color: status === "asking" ? Theme.accentSoft : status === "paired" ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.12)
                      : status === "ended" ? Theme.warnSoft : Theme.surface
-                border.color: status === "paired" ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.5)
+                border.color: status === "asking" ? Theme.accent : status === "paired" ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.5)
                             : status === "ended" ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.6)
                             : Theme.border
                 Accessible.role: status === "ended" ? Accessible.AlertMessage : Accessible.StaticText
@@ -181,9 +182,11 @@ Item {
                 Icon {
                     x: 16
                     y: 13
-                    name: parent.status === "paired" ? "check" : parent.status === "ended" ? "attention" : "sync"
+                    name: parent.status === "paired" ? "check" : parent.status === "ended" ? "attention"
+                          : parent.status === "asking" ? "merge" : "sync"
                     size: 16
-                    color: parent.status === "paired" ? Theme.ok : parent.status === "ended" ? Theme.warn : Theme.muted
+                    color: parent.status === "paired" ? Theme.ok : parent.status === "ended" ? Theme.warn
+                           : parent.status === "asking" ? Theme.accentHi : Theme.muted
                 }
                 Column {
                     id: statusWords
@@ -238,6 +241,16 @@ Item {
                     label: qsTr("Pair")
                     tip: qsTr("The words match on both computers")
                     onClicked: dialog.sync.pair(dialog.shown.serial)
+                }
+                Btn {  // two libraries made one, once the words matched (S13)
+                    objectName: "pairingCombine"
+                    visible: dialog.shown.combine === true
+                    minWidth: 110
+                    height: 40
+                    primary: true
+                    label: qsTr("Combine")
+                    tip: qsTr("Make one library of the two, on every computer")
+                    onClicked: dialog.sync.combine(dialog.shown.serial)
                 }
                 Btn {
                     objectName: "requestCancel"

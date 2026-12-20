@@ -228,8 +228,10 @@ def held_elsewhere(root: str, library: str, base: str) -> str | None:
 def adopt(
     root: str, library: str, base: str, empty: Callable[[], bool], clock: Clock | None = None
 ) -> bool:
-    """The library id pairing gives an empty root (R20.11, A2.9, A2.10): `empty()` asked again
-    right before, and nothing written unless it holds, no other root here holds that library
+    """The library id pairing gives an empty root (R20.11, A2.9, A2.10), or one whose library is
+    made one with another (R20.22: `empty` then always true, its index made again by a scan, as any
+    cache): `empty()` asked again right before, and nothing written unless it holds, no other root
+    here holds that library
     (`held_elsewhere`: the root would be its second copy, whose index A2.9 keys by its path, and
     pairing a second copy waits for #180) and root.json isn't a later version's; then
     root.json's id rewritten, its other fields kept, and the root recorded as opened under the new
