@@ -1566,7 +1566,8 @@ class Engine:
                 worked = begun.work()
                 with self._rlock:
                     made.append(r.planned(begun, worked))
-                return made[0].run(disk, values.write, looker, looker.wrote)
+                return made[0].run(disk, values.write, looker, looker.wrote,
+                                   lambda p: _whole(root.root, p))  # fmt: skip
 
             self._job = "batch"
             self._spawn(self._folder_job(

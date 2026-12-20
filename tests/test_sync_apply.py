@@ -258,10 +258,13 @@ def test_a_song_this_copys_scan_found_missing_isnt_fetched_back():
     out = merge.land(BASE, [e])
     mine = {TWO: rows(BASE)[TWO]}  # its disk lost ONE: the record holds only TWO
     assert kinds(apply.plan(mine, out)) == [(PLACE, ONE)]  # another copy's: fetched
-    away = apply.away([e, entry(A, 2, logs.MISSING, {"path": 3}, "not a change")], PA)
+    found = listings.missing(
+        [e, entry(A, 2, logs.MISSING, {"path": 3}, "not a change")], (), out.names
+    )
+    away = listings.away(found, PA)
     assert away == {(ONE, F1.hash)}
     assert apply.plan(mine, out, away=away).steps == ()
-    assert apply.away([e], PB) == frozenset()  # another computer's scan: not this one's
+    assert listings.away(found, PB) == frozenset()  # another computer's scan: not this one's
     moved = entry(B, 1, logs.MOVE, {"from": ONE, "to": "M/1.flac", "hash": F1.hash}, seen={A: 1})
     assert apply.plan(mine, merge.land(BASE, [e, moved]), away=away).steps == ()  # moved since
 

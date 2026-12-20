@@ -861,12 +861,17 @@ class Recording:
         self.files: list[FileChange] = []
         self._settle: Mapping[str, Any] | None = None
         self._also: Callable[[], Sequence[Any]] = tuple
+        self._more = False  # whether it logs more than its files
 
     def choice(self, settle: Mapping[str, Any], also: Callable[[], Sequence[Any]]) -> None:
         """The save is a choice on one of sync's listings, or its Undo (R20.23, `sync.choices`):
         kept in its entry (`settle`), which is written though no file is, and logged with what it
         wrote (`also`)."""
-        self._settle, self._also = settle, also
+        self._settle, self._also, self._more = settle, also, True
+
+    def with_it(self, also: Callable[[], Sequence[Any]]) -> None:
+        """What the save logs beside its files (`also`), with them."""
+        self._also, self._more = also, True
 
     @property
     def settles(self) -> bool:
@@ -1024,10 +1029,10 @@ class Recording:
         """The save ended, having written `saved` (what each file's writer gave): logged in the
         sync log (A8.10), with the choice it was. A fault there is logged and passed by: the save
         stands."""
-        if self._journal is None or not (saved or self.settles):
+        if self._journal is None or not (saved or self._more):
             return
         try:
-            if self.settles:
+            if self._more:
                 self._journal.saved(self._root, saved, also=self._also())
             else:
                 self._journal.saved(self._root, saved)

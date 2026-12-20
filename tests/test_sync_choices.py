@@ -371,3 +371,81 @@ def test_an_entrys_choice_not_of_its_shape_is_left_out_and_its_files_kept():
     assert found.settle is None and len(found.files) == 1 and "settle isn't" in found.problems[-1]
     assert isinstance(history.parse(name, doc % ("[]", "3")), history.Broken)
     assert history.parse(name, doc % ("[]", "{}")).files == ()  # a choice that wrote none
+
+
+# ---------- the listings that aren't conflicts (R20.14 to R20.17)
+
+
+def test_a_missing_song_sent_back_writes_nothing_and_trashed_takes_this_copys(lib, tmp_path):  # noqa: F811
+    base, bin_ = base_of(lib), Bin(tmp_path / "Bin")
+    hash_ = lib.look(SONG).hash
+    other = logs.Log(A)
+    e = other.make(PA, THEN, logs.MISSING, "", [{"path": SONG, "hash": hash_, "size": 1}])
+    lib.keeper.keep(e)
+    lib.log.add(e, THEN)
+    lib.log.mark_applied(e.log, e.n)
+    gone = lambda: listings.missing(held(lib), (), landed(lib, base).names)  # noqa: E731
+    (listing,) = gone()
+    back = choose(lib, listing, listings.SEND, bin_)
+    assert bin_.went == [] and kinds(lib, 0) == ["settle"] and gone() == []
+    assert undo(lib, back.entry, bin_)[0] and gone() == [listing]
+    out = choose(lib, listing, listings.TRASH, bin_)
+    assert bin_.went == [os.path.basename(SONG)] and gone() == [] and nothing_to_scan(lib)
+    assert SONG not in landed(lib, base).library.files
+    assert undo(lib, out.entry, bin_)[0] and SONG in landed(lib, base).library.files
+
+
+def test_deletes_kept_log_the_songs_here_again_and_cant_be_undone(lib, tmp_path):  # noqa: F811
+    from musikata_core.sync import apply
+
+    base, bin_ = base_of(lib), Bin(tmp_path / "Bin")
+    hash_ = lib.look(SONG).hash
+    hold = apply.Hold(PA, ((SONG, hash_), ("gone.flac", "h")), (), ((A, 1),), THEN).listing
+    at = lib.log.highest(OWN)
+    rows = lambda: [_whole(lib, lib.look(SONG))]  # noqa: E731
+    out = choose(lib, hold, apply.KEEP, bin_, kept_here=rows)
+    assert kinds(lib, at) == ["file", "settle"] and SONG in landed(lib, base).library.files
+    (kept,) = apply.settled(held(lib)).entries.values()
+    assert kept[1] == apply.KEEP
+    assert undo(lib, out.entry, bin_)[0] is False
+    at = lib.log.highest(OWN)
+    choose(lib, hold, apply.TRASH_IT, bin_, kept_here=rows)
+    assert kinds(lib, at) == ["settle"] and bin_.went == []  # sync's batch lets them go
+
+
+def test_a_song_only_here_is_sent_as_a_new_file_or_goes_to_this_trash(lib, tmp_path):  # noqa: F811
+    bin_, song = Bin(tmp_path / "Bin"), (SONG, lib.look(SONG).hash)
+    row = lambda: _whole(lib, lib.look(SONG))  # noqa: E731
+    make = lambda value, r=row: choices.only_here(  # noqa: E731
+        song, value, lib.root, r, record=lib.recording(), described="Sent Neap Tide", trash=bin_
+    )
+    out = make(listings.SEND).run()
+    (e,) = lib.entries(0)
+    assert e.kind == logs.FILE and e.obj["changes"][0]["sha256"] == scanner.whole_hash(
+        lib.full(SONG)
+    )
+    entry = history.read(history.folder_of(lib.root), out.entry)
+    plan = history.plan(entry, lib.root, history.finder(lib.index.read()))
+    assert [f.change.path for f in plan.added] == [SONG]  # its Undo asks, then trashes it
+    assert make(listings.SEND, lambda: None).run().entry and kinds(lib, 1) == []  # can't be read
+    make(listings.TRASH).run()
+    assert bin_.went == [os.path.basename(SONG)] and nothing_to_scan(lib)
+
+
+def test_rename_everywhere_moves_what_is_here_and_logs_the_moves_of_what_isnt(lib):  # noqa: F811
+    hash_ = lib.look(SONG).hash
+    renamed = {SONG: "LD/01 renamed.flac", "Aux/a?.flac": "Aux_/a_.flac", "no/hash.flac": "x.flac"}
+    idents = {SONG: hash_, "Aux/a?.flac": "c" * 64}
+    out = choices.rename(renamed, idents, lib.root, record=lib.recording(),
+                         described="Renamed 2 songs").run()  # fmt: skip
+    (e,) = lib.entries(0)
+    assert e.kind == logs.MOVE and nothing_to_scan(lib)
+    assert {c["from"]: c["to"] for c in e.obj["changes"]} == {
+        p: to for p, to in renamed.items() if p in idents
+    }
+    entry = history.read(history.folder_of(lib.root), out.entry)
+    assert [(f.moved_from, f.path) for f in entry.files] == [(SONG, "LD/01 renamed.flac")]
+    nobody = {"Aux/b?.flac": "Aux_/b_.flac"}
+    choices.rename(nobody, {"Aux/b?.flac": "d" * 64}, lib.root, record=lib.recording(),
+                   described="").run()  # fmt: skip
+    assert kinds(lib, 1) == ["move"]

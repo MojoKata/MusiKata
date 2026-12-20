@@ -76,7 +76,7 @@ from musikata_core.organize import Moved, Trashed
 from musikata_core.sync import apply
 from musikata_core.sync import log as logs
 from musikata_core.sync import record as records
-from musikata_core.sync.merge import FILES, TRASH, canonical, nfc
+from musikata_core.sync.merge import FILES, MISSING, TRASH, canonical, nfc
 from musikata_core.sync.record import Row
 from musikata_core.tags import EXTENSIONS, Picture, TagReadError, Tags, Written, compose
 from musikata_core.tags import pictures as read_pictures
@@ -84,7 +84,9 @@ from musikata_core.tags.read import read_whole
 
 log = logging.getLogger(__name__)
 
-JUDGED = frozenset({TRASH, FILES})  # the listings whose choice sends files to the trash itself
+JUDGED = frozenset(
+    {TRASH, FILES, MISSING}
+)  # the listings whose choice sends files to the trash itself
 PART = "part"  # the field marking an entry one of a save's several: [its place, their count]
 ENVELOPE = 1 << 20  # bytes an entry's envelope may take (its `seen` of many logs among them)
 SPLIT_AT = logs.MAX_ENTRY - ENVELOPE  # bytes of changes one entry of a save holds at most

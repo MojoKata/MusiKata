@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 from replicas import World
 from replicas import song as song_file
 
-from musikata_core.sync import apply, claim, merge, names, record, replica
+from musikata_core.sync import apply, claim, listings, merge, names, record, replica
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.record import Row
@@ -343,7 +343,7 @@ def test_a_folder_never_synced_here_takes_a_fresh_identity_and_is_compared_back_
     assert c.replica.log.own != old and c.replica.record.compare
     w.settle()
     assert c.replica.want == "" and not c.replica.record.compare
-    assert c.replica.shown().alone == ("Only/Here.flac",)
+    assert [x.songs[0][0] for x in of(c, "alone")] == ["Only/Here.flac"]
     assert c.plans[-1].back_in
 
 
@@ -1747,3 +1747,181 @@ def test_a_stuck_fill_whose_entries_come_after_all_wants_no_new_snapshot():
     r.due = True
     w._batches()
     assert r.filling is None and not r.want and not r.refill
+
+
+# ---------- the listings that aren't conflicts (R20.14 to R20.16)
+
+
+def of(c, field):
+    return [x for x in c.replica.kept if x.field == field]
+
+
+def lost_song(seed, n=3):
+    """Copies in step, copy 1's scan finding song A gone."""
+    w = World(n, seed)
+    w.found(0, SONGS)
+    for i in range(1, n):
+        w.empty(i)
+    w.connect_all()
+    w.settle()
+    w.trash(1, A)  # gone from its disk, by nothing MusiKata did
+    w.scan(1)
+    w.settle()
+    return w
+
+
+def test_a_missing_song_is_listed_on_every_copy_and_stays_gone_there_once_its_entry_is_dropped():
+    """R20.15: not a delete. Why: the computer it is missing on held back its fetch by the
+    `missing` entry alone, so once every copy had applied that and dropped it, the song came back
+    with no choice made, and its listing went."""
+    w = lost_song(91)
+    (listing,) = {x.id: x for i in range(3) for x in of(w.copy(i), "missing")}.values()
+    assert listing.key == w.copy(1).computer and [p for p, _ in listing.songs] == [A]
+    w.drop()
+    w.settle()
+    w.drop()
+    r = w.copy(1).replica
+    assert r.log.chain(r.log.own).base == r.log.highest(r.log.own)  # its entry dropped
+    for i in range(3):
+        w.copy(i).replica.due, w.copy(i).replica.planned_sign = True, None
+    w.settle()
+    w.restart(1)
+    w.connect_all()
+    w.copy(1).replica.due = True
+    w.settle()
+    assert A not in w.copy(1).disk.files and A in w.copy(0).disk.files
+    assert all(of(w.copy(i), "missing") == [listing] for i in range(3))
+
+
+@pytest.mark.parametrize("dropped", [False, True])
+@pytest.mark.parametrize("value", ["send", "trash"])
+def test_a_missing_song_settled_anywhere_goes_back_or_to_every_trash_and_its_undo_lists_it(
+    value, dropped
+):
+    w = lost_song(92)
+    if dropped:
+        w.drop()
+        w.settle()
+        w.drop()
+    (listing,) = of(w.copy(2), "missing")
+    settle = w.says(2, logs.SETTLE, listings.settle_change(listing, value))
+    w.settle()
+    for i in range(3):
+        assert (A in w.copy(i).disk.files) is (value == "send") and of(w.copy(i), "missing") == []
+    if value == "trash":
+        assert [p for p, _ in w.copy(0).disk.trashed] == [A]
+    w.says(2, logs.UNSETTLE, listings.unsettle_change((settle.log, settle.n), listing))
+    w.settle()
+    assert all(A in w.copy(i).disk.files for i in (0, 2))
+    if not dropped:  # held still: listed again
+        assert all(of(w.copy(i), "missing") == [listing] for i in range(3))
+
+
+def test_a_missing_song_found_again_or_trashed_by_hand_is_listed_no_more():
+    w = lost_song(93)
+    w.add(1, "Back/Tidewater.flac", SONGS[A])  # put back, elsewhere
+    w.scan(1)
+    w.settle()
+    assert all(of(w.copy(i), "missing") == [] for i in range(3))
+    w = lost_song(94)
+    w.to_trash(0, A)
+    w.settle()
+    assert all(of(w.copy(i), "missing") == [] for i in range(3))
+
+
+def test_past_20_songs_missing_in_one_scan_are_one_listing():
+    """R20.16: one row for them all; 20 are a row each."""
+    for n, rows in ((20, 20), (21, 1)):
+        w = World(2, 95)
+        many = {f"Many/{i:02}.flac": song_file(f"m{i}") for i in range(21)}
+        w.found(0, SONGS | many)
+        w.empty(1)
+        w.connect(0, 1)
+        w.settle()
+        for path in sorted(many)[:n]:
+            w.trash(1, path)
+        w.scan(1)
+        w.settle()
+        for i in range(2):
+            found = of(w.copy(i), "missing")
+            assert len(found) == rows and sum(len(x.songs) for x in found) == n
+
+
+def test_songs_only_a_copy_compared_back_in_holds_are_its_own_listing_until_sent_or_gone():
+    """R20.14: listed on it alone, never logged; sent, they are the library's and listed no more;
+    moved to its trash, gone."""
+    w = two(96)
+    c = w.copy(1)
+    w.add(1, "Mine/1.flac", song_file("mine1"))
+    w.add(1, "Mine/2.flac", song_file("mine2"))
+    del c.saved["record"]  # its song record lost: compared back in
+    w.restart(1)
+    w.connect_all()
+    w.scan(1)
+    w.settle()
+    assert sorted(x.songs[0][0] for x in of(c, "alone")) == ["Mine/1.flac", "Mine/2.flac"]
+    assert of(w.copy(0), "alone") == [] and "Mine/1.flac" not in w.copy(0).disk.files
+    assert c.replica.shown().alone == ()  # counted once, among the listings
+    row = c.replica.record.rows["Mine/1.flac"]
+    row = dataclasses.replace(row, sha256=c.disk.files["Mine/1.flac"].sha256)
+    w.says(1, logs.FILE, *apply.send_back([row]), name="Laptop")
+    w.settle()
+    assert "Mine/1.flac" in w.copy(0).disk.files
+    assert [x.songs[0][0] for x in of(c, "alone")] == ["Mine/2.flac"]
+    w.trash(1, "Mine/2.flac")
+    w.scan(1)
+    w.settle()
+    assert of(c, "alone") == [] and "Mine/2.flac" not in w.copy(0).disk.files
+
+
+def test_files_a_keep_them_hadnt_seen_are_sent_back_by_the_copy_that_kept_them():
+    """R20.16: the choice covers the whole delete; what the copy that made it didn't hold, another
+    that did logs as files."""
+    w = World(3, 97)
+    many = {f"Many/{i:02}.flac": song_file(f"m{i}") for i in range(25)}
+    w.found(0, SONGS | many)
+    w.empty(1)
+    w.empty(2)
+    w.connect_all()
+    w.settle()
+    for path in sorted(many):
+        w.trash(0, path)
+    c0 = w.copy(0)
+    rows = {p: r for p, r in c0.replica.record.rows.items() if p not in many}
+    gone = [{"path": p, "hash": f.hash} for p, f in sorted(many.items())]
+    e = w.says(0, logs.TRASH, *gone)
+    c0.replica.keep_record(c0.replica.record.after(c0.replica.log, rows))
+    w.settle()
+    assert all(w.copy(i).replica.shown().holds for i in (1, 2))
+    part = listings.settle_change(w.copy(1).replica.shown().holds[0], apply.KEEP)
+    part["songs"] = part["songs"][:5]  # what copy 1 held of them
+    kept = [w.copy(1).replica.record.rows[p] for p in sorted(many)[:5]]
+    kept = [dataclasses.replace(r, sha256=many[r.path].sha256) for r in kept]
+    w.says(1, logs.FILE, *apply.send_back(kept), name="Laptop")
+    w.says(1, logs.SETTLE, part)
+    w.settle()
+    assert e.kind == logs.TRASH
+    for i in range(3):
+        assert set(many) <= set(w.copy(i).disk.files), i
+        assert not w.copy(i).replica.shown().holds
+
+
+@pytest.mark.parametrize("who", [0, 1])
+def test_a_folder_whose_record_is_lost_is_compared_and_never_begun_anew(who):
+    """R20.14: record.json gone, the rest of sync's files there. Why: the folder's next scan was
+    taken for its first, so a song added while the record was gone was logged nowhere and listed
+    nowhere, on this copy alone for good."""
+    w = two(98)
+    w.edit(0, A, year=1901)
+    w.scan(0)
+    w.settle()
+    c = w.copy(who)
+    w.add(who, "Mine/new.flac", song_file("new"))
+    del c.saved["record"]
+    w.restart(who)
+    w.connect_all()
+    w.scan(who)
+    w.settle()
+    assert c.plans[-1].back_in and not c.replica.record.compare
+    assert [x.songs[0][0] for x in of(c, "alone")] == ["Mine/new.flac"]
+    assert w.disk(who)[A][1]["year"] == 1901

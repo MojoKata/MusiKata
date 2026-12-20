@@ -919,3 +919,39 @@ def test_a_kept_listing_closes_when_a_choice_of_it_lands():
     assert combine([x, own], [], {(B, 1)}) == sorted([x, own], key=lambda z: z.id)
     assert combine([x, own], [], {(B, 1)}, closed={x.id, own.id}) == []
     assert combine([], [x], {(A, 1), (B, 1)}, closed={x.id}) == [x]
+
+
+# ---------- the listings that aren't conflicts
+
+
+def test_the_missing_songs_of_entries_not_of_their_shape_are_passed_by():
+    """`missing` and `file` entries are another computer's data: a change not a change, a path or
+    hash missing, an entry of a newer format."""
+    good = entry(A, 1, 5, "missing", song())
+    noise = [entry(A, 2, 5, "missing", {"path": 3}, "x", {"path": "p"}, {"hash": "h"}),
+             entry(B, 1, 5, "missing", "not a change"),
+             entry(A, 3, 5, "file", {"hash": F1.hash})]  # fmt: skip
+    names = {ONE: {(ONE, F1.hash)}}
+    (x,) = listings.missing([good, *noise], (), names)
+    assert x.songs == ((ONE, F1.hash),) and x.key == PA and x.rows[0].time == good.time
+    assert listings.missing([good], (), {}) == []  # the library's no longer
+
+
+def test_a_missing_listing_kept_is_read_back_and_one_row_is_enough_only_for_its_kind():
+    (x,) = listings.missing([entry(A, 1, 5, "missing", song())], (), {ONE: {(ONE, F1.hash)}})
+    (only,) = listings.alone([("a.flac", "h")], PB)
+    kept = listings.from_file(listings.to_file([x, only]))
+    assert kept.listings == (x, only) and kept.problems == ()
+    year = listings.Listing("e" * 64, "year", x.rows, x.songs)
+    assert listings.from_file(listings.to_file([year])).listings == ()
+
+
+def test_changes_that_cant_be_applied_are_a_listing_each_with_why():
+    from musikata_core.sync.aside import Change
+
+    found = listings.failing([Change("a.flac", "h", "in use", "it is playing", 7),
+                              Change("b.flac", "", "name")])  # fmt: skip
+    assert {x.songs[0] for x in found} == {("a.flac", "h"), ("b.flac", None)}
+    (a,) = [x for x in found if x.songs[0][0] == "a.flac"]
+    assert a.field == listings.APPLY and a.rows[0].time == 7
+    assert a.rows[0].value == {"reason": "in use", "detail": "it is playing"}

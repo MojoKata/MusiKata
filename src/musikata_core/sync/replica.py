@@ -488,6 +488,7 @@ class Done:
     values: Mapping[tuple[str, str], Any] = field(default_factory=dict)
     rows: Mapping[str, Row | None] = field(default_factory=dict)
     rescan: bool = False  # a playlist changed since the record: scanned before it is written
+    sent: Sequence[Row] = ()  # the files a Keep them left unnamed: this copy sends them back too
 
 
 ValueWriter = Callable[[str, str, Any], "Sequence[str] | None"]
@@ -501,6 +502,7 @@ class Worked:
     outcome: merge.Outcome
     rows: Mapping[str, Row]
     plan: apply.Plan
+    missing: Sequence[listings.Listing] = ()  # the songs missing on a computer (R20.15)
 
 
 @dataclass(frozen=True)
@@ -521,6 +523,7 @@ class Begun:
     senders: tuple[str, ...]
     scanned: frozenset[str]
     landed: merge.Outcome | None = None
+    kept: Sequence[listings.Listing] = ()  # the listings kept, a missing song's among them
 
     def work(self) -> Worked:
         """The entries landed over the base, and the steps that take the folder there."""
@@ -541,11 +544,12 @@ class Begun:
             files = {p: f for p, f in planned.library.files.items() if not inside(p)}
             trashed = tuple(t for t in out.trashed if not inside(t.path))
             planned = replace(planned, library=replace(out.library, files=files), trashed=trashed)
+        missing = listings.missing(self.entries, self.kept, out.names)
         p = apply.plan(rows, planned, aside=self.aside, retry=self.retry,
                        settled=apply.settled(self.entries),
-                       away=apply.away(self.entries, self.computer),
+                       away=listings.away(missing, self.computer),
                        mine=self.computer, rule=self.rule)  # fmt: skip
-        return Worked(out, rows, p)
+        return Worked(out, rows, p, missing)
 
 
 @dataclass(frozen=True)
@@ -577,11 +581,12 @@ class Batch:
         write: ValueWriter = lambda scope, key, value: (),
         look: Callable[[str], Row | None] | None = None,
         wrote: Callable[[Iterable[str]], object] = lambda paths: None,
+        whole: Callable[[str], str | None] = lambda path: None,
     ) -> Done:
         """Its steps made on `disk` (`apply.run`), then each value written (`write`: the paths of
         the files it changed, None when it couldn't be: tried again next batch) and those files
-        read again (`look`, told first that they were written, `wrote`). Run off the sync
-        thread."""
+        read again (`look`, told first that they were written, `wrote`), with the files a Keep them
+        kept here unnamed, each with its whole hash (`whole`). Run off the sync thread."""
         ran = apply.run(self.plan, disk, self.rows, self.aside, library=self.library,
                         computer=self.computer, now=self.now, scanned=self.scanned)  # fmt: skip
         values: dict[tuple[str, str], Any] = {}
@@ -617,7 +622,9 @@ class Batch:
         # each file it wrote read again (`wrote`: the reader lets go of its last read first, L2)
         wrote(touched)
         rows = {p: look(p) for p in touched} if look is not None else {}
-        return Done(ran, values, rows, rescan)
+        send = [ran.rows[p] for p in sorted(ran.rows) if (p, ran.rows[p].ident) in self.plan.send]
+        sent = [r if r.sha256 else replace(r, sha256=whole(r.path)) for r in send]
+        return Done(ran, values, rows, rescan, tuple(r for r in sent if r.sha256))
 
 
 class Replica:
@@ -1089,7 +1096,7 @@ class Replica:
         looked, self.looked, self.busy = frozenset(self.looked), set(), True
         return Begun(self.base.library, entries, ahead, applied, self.record, self.aside,
                      self.retry, names.rule_of(entries, members, own=self.rule), self.computer,
-                     tuple(senders), looked, landed)  # fmt: skip
+                     tuple(senders), looked, landed, self.kept)  # fmt: skip
 
     def planned(self, begun: Begun, worked: Worked) -> Batch:
         """The batch `begun`, worked out: to run. What was saved, received or set aside since it
@@ -1100,7 +1107,7 @@ class Replica:
         written = written_values(begun.record) | mine
         values = values_due(out.library.values, written)
         self.outcome, self.plan = out, p
-        self._listings(out, p, entries)
+        self._listings(out, p, entries, worked.missing)
         return Batch(p, dict(worked.rows), begun.aside, begun.applied, begun.senders, values,
                      self.now_ms(), self.library, self.computer, out, scanned=begun.scanned,
                      written=written, upto=upto, recorded=begun.record.rows,
@@ -1129,7 +1136,11 @@ class Replica:
             if h.mine is not None:
                 self.aside = self.aside.hold((h.mine.path, h.mine.ident or ""), "first pairing",
                                              now)  # fmt: skip
-        self.alone = tuple(r.path for r in p.here)
+        if self.back_in:  # the others may have trashed them while it was away: listed (R20.14)
+            mine_ = listings.alone([(r.path, r.ident) for r in p.here], self.computer)
+            self.kept = tuple(sorted({x.id: x for x in (*self.kept, *mine_)}.values(),
+                                     key=lambda x: x.id))  # fmt: skip
+        self.alone = () if self.back_in else tuple(r.path for r in p.here)
         rec = self.record.after(self.log, mine)
         self.save_aside(self.aside)  # the holds first, then the record, then the fill done
         self.keep_record(rec.compared() if self.back_in else rec)
@@ -1147,11 +1158,22 @@ class Replica:
         except Exception:
             log.exception("a fill's plan couldn't be handed on")
 
-    def _listings(self, out: merge.Outcome, p: apply.Plan, entries: Sequence[logs.Entry]) -> None:
+    def _listings(
+        self,
+        out: merge.Outcome,
+        p: apply.Plan,
+        entries: Sequence[logs.Entry],
+        missing: Sequence[listings.Listing],
+    ) -> None:
         held = {(e.log, e.n) for e in entries}
         found = listings.worked_out(out.conflicts)
         closed = listings.closed(entries)  # a kept listing a choice of which landed
-        self.kept = tuple(listings.combine(self.kept, found, held, closed))
+        # a song only here until it isn't: sent to every copy (the library's then), or gone
+        strays = {(r.path, r.ident) for r in p.stray}
+        kept = [x for x in self.kept if x.field != listings.MISSING
+                and (x.field != listings.ALONE or set(x.songs) <= strays)]  # fmt: skip
+        self.kept = tuple(sorted([*listings.combine(kept, found, held, closed), *missing],
+                                 key=lambda x: x.id))  # fmt: skip
         if p.unnamed:
             idents = {path: f.ident for path, f in out.library.files.items()}
             members = set(self.members()) | {self.computer}
@@ -1211,6 +1233,8 @@ class Replica:
         if ran.stopped == apply.RESCAN:  # scanned, then told the next run (H2 of S9's review)
             self.rescan.add(ran.detail)
             out.scan = True
+        if done.sent:
+            self._send_back(done.sent, out)
         done_ids = {id(s) for s in ran.done}
         left = [s for s in job.plan.steps if id(s) not in done_ids]
         pl = job.plan
@@ -1242,6 +1266,21 @@ class Replica:
         if self.due:
             out.batch = True
         return out
+
+    def _send_back(self, rows: Sequence[Row], out: Out) -> None:
+        """The files another copy's Keep them kept here that it hadn't seen (they came after it),
+        logged as files, as that copy logged those it named: back on every copy (R20.16)."""
+        assert self.record is not None
+        try:
+            e = self.log.make(self.computer, self.now_ms(), logs.FILE, "Kept, and sent back",
+                              apply.send_back(rows), name=self.name())  # fmt: skip
+        except (logs.OwnLogCut, logs.EntryError) as err:
+            log.warning("the files kept weren't sent back: %s", err)
+            return
+        if self._kept(e):
+            self.keep_record(self.record.after(self.log, self.record.rows), defer=True)
+            out.batch = self.due = True
+            out.take(self.pump())
 
     def failed(self, job: Batch | None) -> Out:
         """A batch's run raised, or working it out did (`job` None) (M3 of the S9 review): nothing
@@ -1301,6 +1340,12 @@ class Replica:
         if self.theirs:  # another sharer syncs this folder: it logs what changed (A8.18)
             return out
         if self.record is None:
+            # (a founder with a base and no entry at all stopped between the two, at its first scan)
+            synced = self.base is not None and (not self.founder or self.base.seen or any(
+                c.highest for c in self.log.chains.values()))  # fmt: skip
+            if synced and self.filling is None:  # its record lost: compared, never begun anew
+                self._afresh(out, scan, record.MISSING)
+                return out
             self._first(scan)
             out.batch = self.due = True
             return out
@@ -1330,16 +1375,7 @@ class Replica:
         if verdict.what == record.LOG:
             self._log_scan(out, scan)
         elif verdict.what == record.FRESH:
-            log.warning("this folder takes a fresh log identity: %s", record.WHY.get(verdict.why))
-            identity = self.new_identity()
-            self.log.own = identity
-            self.keep_synced(identity)
-            # nothing logged until compared: its rows are what the comparison plans
-            fresh = record.fresh(self.library, identity, self.computer)
-            self.keep_record(replace(fresh, rows=dict(scan.rows)))
-            self.cut = False
-            self.want, self.back_in = BACK, True
-            out.take(self.pump())
+            self._afresh(out, scan, verdict.why)
         elif verdict.what == record.COMPARE and not self.want and self.filling is None:
             self.keep_record(replace(self.record, rows=dict(scan.rows)))
             self.want, self.back_in = BACK, True
@@ -1347,6 +1383,19 @@ class Replica:
         self.retry_now(asides.SCAN)
         out.batch = out.batch or self.due
         return out
+
+    def _afresh(self, out: Out, scan: Scan, why: str) -> None:
+        """A fresh log identity taken (A8.12's checks, `why`), and the folder compared back in."""
+        log.warning("this folder takes a fresh log identity: %s", record.WHY.get(why))
+        identity = self.new_identity()
+        self.log.own = identity
+        self.keep_synced(identity)
+        # nothing logged until compared: its rows are what the comparison plans
+        fresh = record.fresh(self.library, identity, self.computer)
+        self.keep_record(replace(fresh, rows=dict(scan.rows)))
+        self.cut = False
+        self.want, self.back_in = BACK, True
+        out.take(self.pump())
 
     def _first(self, scan: Scan) -> None:
         rows = dict(scan.rows)

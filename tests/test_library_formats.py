@@ -272,6 +272,15 @@ def test_listings_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is
         written = json.load(f)
     assert written == example
     jsonschema.validate(written, schema)
+    gone = logs.make(saves[0].log, 9, "0" * 63 + "1", x.rows[0].computers[0], 0, {}, "missing", "",
+                     [{"path": "a.flac", "hash": "b" * 64}])  # fmt: skip
+    one_row = [*listings.missing([gone], (), {"a.flac": {("a.flac", "b" * 64)}}),
+               *listings.alone([("c.flac", "d" * 64)], x.rows[0].computers[0])]  # fmt: skip
+    doc = listings.to_file(one_row)
+    jsonschema.validate(doc, schema)
+    doc["listings"][0]["field"] = "year"  # any other kind has two or more
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(doc, schema)
 
 
 def test_record_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
