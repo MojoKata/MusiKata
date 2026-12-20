@@ -457,3 +457,19 @@ def test_syncs_listings_reach_the_page_as_they_change(shell):  # noqa: F811
     assert shell.sync.card()["tip"].endswith("8 to look at")
     shell.sync.go(None)
     assert chip(page_) is None
+
+
+def test_an_ignored_problems_row_is_named_by_its_song_or_what_it_is_about(index, qapp):  # noqa: F811
+    h = "c" * 64
+    index.write(
+        lambda c: c.execute("UPDATE song SET audio_hash = ? WHERE path = ?", (h, GULL))
+    ).result()
+    keys = {
+        "a": f"wrong-encoding:{h}:t:c",
+        "b": "album-differs:LD/TT",
+        "c": f"wrong-encoding:{'d' * 64}:t:c",
+    }
+    found = [listing("dismissed", (True, [LAPTOP]), (False, [DESKTOP]), songs=(), key=k, lid=i)
+             for i, k in keys.items()]  # fmt: skip
+    made = {r.id: r.title for r in syncrows.page(index.read(), found, WHO).rows}
+    assert made == {"a": "Neap Tide", "b": "TT", "c": ""}
