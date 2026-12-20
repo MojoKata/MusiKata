@@ -1235,6 +1235,9 @@ class DiskFiles:
 
     def write(self, want: Want, at: int, chunk: bytes) -> bool:
         path = self.path(want)
+        if store.folder_gone(self.root):  # the drive away: nothing made in its place (R2.10)
+            log.warning("couldn't write %s: its music folder isn't there", path)
+            return False
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
@@ -1289,6 +1292,8 @@ class DiskFiles:
             if not _binned_is(b, want.hash if want.song else None, want.sha256):
                 continue
             path = self.path(want)
+            if store.folder_gone(self.root):
+                return False
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 shutil.copyfile(b.trash, path)

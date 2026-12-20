@@ -94,6 +94,7 @@ class World:
         self.conns: list[Conn] = []
         self.queue: deque[tuple[Conn, int, bytes]] = deque()
         self.batches = 0
+        self.meanwhile = seed % 4  # frames delivered while a batch is worked out
         self.crashes = 0
 
     # ----- copies
@@ -395,9 +396,13 @@ class World:
         for i, c in enumerate(self.copies):
             if c is None:
                 continue
-            job = c.replica.batch()
-            if job is None:
+            begun = c.replica.begin()
+            if begun is None:
                 continue
+            worked = begun.work()  # on the folder's thread: what comes meanwhile lands after it
+            for _ in range(self.meanwhile):
+                self._deliver()
+            job = c.replica.planned(begun, worked)
             did = True
             self.batches += 1
             c.disk.ops, c.disk.crash_at = 0, c.crash

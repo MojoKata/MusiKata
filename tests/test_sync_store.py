@@ -16,8 +16,10 @@ import stat
 import time
 
 import pytest
+from fakes import root_json
 
 from musikata_core.sync import cluster, keys, store
+from musikata_core.sync import log as logs
 from musikata_core.sync.store import (
     BROKEN,
     KEY_FILE,
@@ -36,6 +38,18 @@ from musikata_core.sync.wire import MAX_DEPTH
 
 POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 SEED = bytes(range(32))
+
+
+@pytest.fixture
+def bare():
+    """A test of a folder that is no music folder (the key's): `rooted` makes nothing in it."""
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path, request):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    if "bare" not in request.fixturenames:
+        root_json(tmp_path)
 
 
 def made():
@@ -143,6 +157,7 @@ def test_a_folder_in_the_keys_place_stops_sync_and_is_left_alone(tmp_path):
 
 @POSIX
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads anything")
+@pytest.mark.usefixtures("bare")
 def test_a_key_that_cant_be_read_stops_sync_and_is_never_made_again(tmp_path):
     path = tmp_path / KEY_FILE
     path.write_bytes(keys.private_pem(made()))
@@ -202,6 +217,7 @@ def test_a_folder_that_cant_be_looked_in_stops_sync(tmp_path, monkeypatch):
         load_key(str(tmp_path))
 
 
+@pytest.mark.usefixtures("bare")
 def test_a_crash_while_writing_the_key_leaves_no_file_behind(tmp_path, monkeypatch):
     def crash(fd):
         raise OSError(28, "No space left on device")
@@ -238,6 +254,7 @@ def test_a_fifo_put_there_after_the_look_is_never_waited_on(tmp_path, monkeypatc
         load_key(str(tmp_path))
 
 
+@pytest.mark.usefixtures("bare")
 def test_another_musikata_making_the_key_first_gives_both_one_key(tmp_path):
     """Two starting at once: the one whose key is linked in second reads the first's."""
     theirs = keys.key_from_seed(bytes([9]) * 32)
@@ -260,6 +277,7 @@ def test_a_key_half_written_by_another_musikata_stops_this_start(tmp_path):
         load_key(str(tmp_path), new_key=racing)
 
 
+@pytest.mark.usefixtures("bare")
 def test_a_filesystem_without_links_gets_the_key_made_in_place(tmp_path, monkeypatch):
     def no_links(a, b):
         raise OSError(1, "Operation not permitted")
@@ -280,6 +298,7 @@ def test_a_filesystem_without_links_gets_the_key_made_in_place(tmp_path, monkeyp
     assert load_key(str(tmp_path), new_key=racing) == store.KeyFound(theirs)
 
 
+@pytest.mark.usefixtures("bare")
 def test_what_a_crash_left_beside_the_key_is_swept_after_a_minute(tmp_path):
     for name in (".sync-cert-abc.pem", ".sync-key-abc.tmp", ".sync-cert-new.pem", "notes.txt"):
         (tmp_path / name).write_text("x")
@@ -295,6 +314,7 @@ def test_what_a_crash_left_beside_the_key_is_swept_after_a_minute(tmp_path):
 # ---------- the certificate's file
 
 
+@pytest.mark.usefixtures("bare")
 def test_the_identity_loads_into_tls_and_its_file_is_gone_at_once(tmp_path, monkeypatch):
     """A8.4: the certificate and key loaded from a private file beside the key, deleted at once."""
     seen = []
@@ -313,6 +333,7 @@ def test_the_identity_loads_into_tls_and_its_file_is_gone_at_once(tmp_path, monk
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.usefixtures("bare")
 def test_an_identity_that_wont_load_leaves_no_file_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(keys, "certificate_pem", lambda key: b"not a certificate\n")
     with pytest.raises(ssl.SSLError):
@@ -450,6 +471,7 @@ def test_a_file_is_written_whole_with_its_format_and_every_field_kept(tmp_path):
     assert "é" in path.read_text(encoding="utf-8")  # UTF-8, as A2.10 says, not escaped
 
 
+@pytest.mark.usefixtures("bare")
 def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, monkeypatch):
     path = tmp_path / "cluster.json"
     path.write_text('{"format": 1, "old": true}')
@@ -463,6 +485,7 @@ def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, m
     assert sorted(p.name for p in tmp_path.iterdir()) == ["cluster.json"]
 
 
+@pytest.mark.usefixtures("bare")
 def test_a_write_into_a_folder_that_cant_be_made_says_no(tmp_path):
     (tmp_path / ".musikata").write_text("a file, not a folder")
     assert not write_json(str(tmp_path / ".musikata" / "sync" / "x.json"), {}, 1)
@@ -720,6 +743,7 @@ def test_a_file_put_back_is_its_bytes_or_gone(tmp_path, monkeypatch):
     assert not store.put_back(path, None)
 
 
+@pytest.mark.usefixtures("bare")
 def test_bytes_written_with_no_free_temporary_name_or_a_failed_move_leave_nothing(
     tmp_path, monkeypatch
 ):
@@ -1208,3 +1232,26 @@ def test_a_waiting_file_past_what_an_entry_may_be_is_never_said(tmp_path):
     with open(os.path.join(folder, f"8.{'ab' * 32}.waiting"), "wb") as f:
         f.truncate(store.wire.MAX_ENTRY)
     assert files.waiting() == [store.wire.Waiting(LOG_A, 8, "ab" * 32, store.wire.MAX_ENTRY)]
+
+
+# ---------- a music folder that isn't there (R2.10, R20.16)
+
+
+def test_nothing_is_written_where_the_music_folder_isnt(tmp_path, caplog):
+    """A drive gone while sync runs leaves its mount point, empty: each of sync's files was made
+    there, `.musikata` and all, hidden once the drive came back and taken for a folder's if it
+    didn't."""
+    root = tmp_path / "mount"
+    root.mkdir()
+    files = store.LogFiles(str(root))
+    log_ = logs.Log("0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f")
+    entry = log_.make("5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c", 0, logs.SETTINGS, "One",
+                      [{"setting": "a.b", "value": 1}])  # fmt: skip
+    path = os.path.join(store.sync_dir(str(root)), "record.json")
+    assert not store.write_json(path, {}, 1) and not files.keep(entry)
+    assert not files.write_waiting(log_.own, 1, "a" * 64, 0, b"x")
+    assert not files.save_marks(log_.chain(log_.own))
+    assert os.listdir(root) == [] and "its music folder isn't there" in caplog.text
+    root_json(root)  # the drive back
+    assert store.write_json(path, {}, 1) and files.keep(entry)
+    assert store.write_json(str(tmp_path / "settings" / "key.json"), {}, 1)  # no music folder's

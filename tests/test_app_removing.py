@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import tree
-from fakes import FakeClock, FakeJournal, played, wav
+from fakes import FakeClock, FakeJournal, played, root_json, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from waits import WAIT
@@ -522,6 +522,7 @@ def test_an_exclusion_and_a_move_to_trash_are_logged_for_sync(root, tmp_path, qt
     `exclude` entry, never its .musikataignore; a Move to trash is logged from what its batch
     wrote, the files it took, and where the trash put each is kept in trashed.json."""
     music, index = root
+    root_json(music)
     r = make(music, index, tmp_path)
     try:
         h = r.history_

@@ -1632,3 +1632,118 @@ def test_any_scenario_with_restarts_saves_mid_batch_and_a_late_copy_converges(se
     for i in range(3):
         assert {k: v for k, v in w.copy(i).values.items() if k in landed[i]} == landed[i]
         assert not w.copy(i).disk.unchecked
+
+
+# ---------- the engine's follow-ups (24 of 32): planning with no lock, drops in bulk, a fill stuck
+
+
+def test_a_batch_is_worked_out_from_what_it_began_with_and_a_save_meanwhile_is_the_next_ones():
+    """M7 of the S9 review: `work` needs nothing of the copy's, so it holds no lock: a save made
+    while it runs keeps its own row, and goes to the others, and a retry asked then stays."""
+    w = two(81)
+    w.edit(0, A, year=1871)
+    w.scan(0)
+    for _ in range(400):  # the edit's entry received; no batch made of it yet
+        w._deliver()
+    c = w.copy(1)
+    begun = c.replica.begin()
+    assert begun is not None and c.replica.busy and c.replica.begin() is None
+    w.edit(1, B, year=1999)  # saved here meanwhile, through a scan as any change is
+    rows = dict(c.replica.record.rows)
+    rows[B] = c.disk.look(B)
+    c.replica.keep_record(dataclasses.replace(c.replica.record, rows=rows))
+    c.replica.retry = frozenset({("x", "y")})
+    worked = begun.work()
+    assert worked == begun.work()  # the same, whatever the copy holds now
+    job = c.replica.planned(begun, worked)
+    done = job.run(c.disk, look=c.disk.look)
+    w._take(1, c.replica.ran(job, done))
+    assert c.replica.record.rows[A].fields["year"] == 1871
+    assert c.replica.record.rows[B].fields["year"] == 1999
+    assert c.replica.retry == frozenset({("x", "y")})
+
+
+def test_a_batch_that_raises_while_it_is_worked_out_is_planned_again(caplog):
+    w = two(82)
+    r = w.copy(0).replica
+    r.due, r.planned_sign = True, None
+    assert r.begin() is not None and r.busy
+    r.failed(None)
+    assert not r.busy and r.shown().stopped == replica.RAISED
+    assert "being planned raised" in caplog.text
+
+
+def test_a_drop_waits_for_as_many_entries_as_it_is_asked():
+    """A drop lands and writes the base whole, so the engine asks for many at once, or any once an
+    hour."""
+    w = two(83)
+    for year in (1861, 1862, 1863):
+        w.edit(0, A, year=year)
+        w.scan(0)
+        w.settle()
+    r = w.copy(0).replica
+    own = r.log.own
+    n = r.log.highest(own) - r.log.chain(own).base
+    assert n >= 3 and r.drop(n + 1) == replica.Out() and r.log.chain(own).base == 0
+    r.drop(n)
+    assert r.log.chain(own).base == n
+
+
+def stuck(w):
+    """Copy 2 filling from a snapshot naming an entry of copy 0's that no copy holds."""
+    r = w.copy(1).replica
+    own = w.copy(0).replica.log.own
+    base, seen = r.base.library, dict(r.base.seen)
+    lost = {own: (r.log.highest(own) + 1, "f" * 64)}
+    r.took(record.Snapshot(replicas.LIBRARY, own, seen, record.library_rows(base), upto=lost))
+    assert r.filling is not None
+    w._take(1, r.pump())
+    return r
+
+
+def test_a_fill_waiting_for_entries_no_copy_holds_asks_a_new_snapshot_and_ends(caplog):
+    """The snapshot's giver had applied entries it then lost (its folder put back from a backup):
+    the fill waited for good. After STUCK_S of holding all the others hold, it asks again."""
+    w = two(84)
+    r = stuck(w)
+    start = w.clock.ms
+    for _ in range(50):
+        w.step(50)
+    assert r.filling is not None and not r.want  # waiting still, its time not yet come
+    w.settle()
+    assert w.clock.ms - start >= replica.STUCK_S * 1000
+    assert "a new snapshot is asked" in caplog.text
+    assert r.filling is None and not r.want and w.disk(0) == w.disk(1)
+
+
+def test_a_fill_is_not_stuck_while_another_copy_holds_more_or_none_is_connected():
+    w = two(85)
+    r = stuck(w)
+    now = w.clock.monotonic()
+    link = next(iter(r.links.values()))
+    r._unstick(now)
+    assert r.stuck_at == now + replica.STUCK_S and r.deadline() <= r.stuck_at
+    own = w.copy(0).replica.log.own
+    link.exchange.their = {**link.exchange.their, own: (99, "f" * 64)}  # more to come
+    r._unstick(now + replica.STUCK_S)
+    assert r.stuck_at is None and not r.want
+    r.links.clear()
+    r._unstick(now + replica.STUCK_S)
+    assert r.stuck_at is None and not r.want  # nobody to ask
+
+
+def test_a_stuck_fill_whose_entries_come_after_all_wants_no_new_snapshot():
+    w = two(86)
+    r = w.copy(1).replica
+    own = w.copy(0).replica.log.own
+    rows = record.library_rows(r.base.library)
+    snap = record.Snapshot(replicas.LIBRARY, own, dict(r.base.seen), rows, upto={own: (1, "f")})
+    r.took(snap)
+    r.refill, r.want = True, replica.FILL  # asked again, its giver not answered yet
+    w.edit(0, A, year=1864)
+    w.scan(0)
+    for _ in range(400):
+        w._deliver()
+    r.due = True
+    w._batches()
+    assert r.filling is None and not r.want and not r.refill

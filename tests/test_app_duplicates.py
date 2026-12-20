@@ -22,7 +22,7 @@ import mutagen.id3
 import mutagen.wave
 import pytest
 import tree
-from fakes import FakeClock, FakeJournal, wav
+from fakes import FakeClock, FakeJournal, root_json, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from waits import WAIT
@@ -630,6 +630,7 @@ def test_clean_up_moves_to_the_trash_at_once_and_undo_gives_back_the_plays_and_r
     once; its message offers Undo and says the files stay in the trash; Undo gives back the plays
     and the rating, and says so too."""
     music, index, paths, rel, ids = root
+    root_json(music)
     d = make(music, index, tmp_path, qtbot)
     model, h = d.model_, d.history_
     try:

@@ -23,6 +23,7 @@ import os
 import random
 
 import pytest
+from fakes import root_json
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from syncsim import computer_id, log_id, song_file
@@ -53,6 +54,12 @@ from musikata_core.sync.merge import land
 A, B, C, D = log_id(1), log_id(2), log_id(3), log_id(4)
 PA, PB, PC = computer_id(1), computer_id(2), computer_id(3)
 KINDS_OF_CHANGE = KINDS_OF_CHANGE[:16]  # those of one copy's library: no join, settle, missing
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    root_json(tmp_path)
 
 
 def listed(entries, ahead=(), base=BASE):

@@ -1,5 +1,6 @@
 """Fakes for the edges the core is given (docs/process/coding.md, "Thin edges, passed in")."""
 
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -327,3 +328,14 @@ class FakeJournal:
 
     def kinds(self):
         return [w.kind for w in self.logged]
+
+
+def root_json(root, library="0f6d8a52-31c4-4c8e-9a57-6b1de2c40a11"):
+    """A music folder's `.musikata/root.json` at `root`: sync writes none of its files where there
+    is none (`store.root_gone`). An id there already is left."""
+    home = os.path.join(str(root), ".musikata")
+    os.makedirs(home, exist_ok=True)
+    path = os.path.join(home, "root.json")
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"format": 1, "id": library}, f)

@@ -406,10 +406,27 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
     return write_bytes(path, body.encode("utf-8"))
 
 
+def folder_gone(root: str) -> bool:
+    """Whether the music folder `root` isn't there: it has no `.musikata/root.json`."""
+    return not os.path.isfile(os.path.join(root, ".musikata", "root.json"))
+
+
+def root_gone(path: str) -> bool:
+    """Whether `path`, a file of a music folder's `.musikata`, has no such folder to be in: its
+    `root.json` isn't there (the drive away, an empty mount point in its place, R2.10), so nothing
+    is made there. False for a file kept elsewhere (the key's, the shared settings')."""
+    root, home, _ = path.replace(os.sep, "/").rpartition("/.musikata/")
+    return bool(home) and folder_gone(root)
+
+
 def write_bytes(path: str, body: bytes) -> bool:
-    """`body` written whole to `path` as `write_json` writes; False, logged, when it can't be."""
+    """`body` written whole to `path` as `write_json` writes; False, logged, when it can't be, or
+    when the music folder it is of isn't there (`root_gone`)."""
     folder = os.path.dirname(path)
     tmp, made = "", False
+    if root_gone(path):
+        log.warning("couldn't write %s: its music folder isn't there", path)
+        return False
     try:
         os.makedirs(folder, exist_ok=True)
         for _ in range(16):
@@ -893,6 +910,9 @@ class LogFiles:
 
     def write_waiting(self, identity: str, n: int, fp: str, at: int, chunk: bytes) -> bool:
         path = self._waiting(identity, n, fp)
+        if root_gone(path):
+            log.warning("couldn't write %s: its music folder isn't there", path)
+            return False
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)

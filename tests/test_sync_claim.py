@@ -11,6 +11,7 @@ import json
 import os
 
 import pytest
+from fakes import root_json
 from syncsim import LIBRARY, computer_id, log_id, song_file
 
 from musikata_core.sync import apply, claim, record, store
@@ -24,6 +25,18 @@ TRASHED = {"path": "Marrow Oak/Kindling/03 Cinder Path.flac", "hash": "7c" * 32}
 
 
 X, Y = "11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000002"
+
+
+@pytest.fixture
+def bare():
+    """A test that makes its own music folder: `rooted` makes nothing."""
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path, request):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    if "bare" not in request.fixturenames:
+        root_json(tmp_path)
 
 
 def held_by(computer, own=X):
@@ -160,6 +173,7 @@ def test_the_claim_is_removed_as_the_library_closes_and_anothers_left(
     assert not claim.release(root, B, theirs) and "couldn't be removed" in caplog.text
 
 
+@pytest.mark.usefixtures("bare")
 def test_a_claim_that_cant_be_written_is_not_taken(tmp_path):
     root = str(tmp_path)
     os.makedirs(os.path.join(root, ".musikata"))
@@ -189,6 +203,7 @@ def a_folder(root, me):
                         waiting=lambda s: None, claimed=lambda: claim.holds(root, me))  # fmt: skip
 
 
+@pytest.mark.usefixtures("bare")
 def test_sync_from_this_computer_takes_at_once_and_the_old_claimer_stops_before_its_next_batch(
     tmp_path,
 ):

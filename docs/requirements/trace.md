@@ -1611,7 +1611,7 @@ A table row is traced whole, its cells as written.
 | R20.16 | It is tried again when the song stops playing, after a scan and at each start, and after a day it is listed | test_tried_again_at_start_after_a_scan_on_retry_and_as_a_song_stops_playing, test_a_change_failing_for_a_day_is_listed |
 | R20.16 | "Couldn't apply: 2 changes from Laptop"), saying why, with Retry | test_each_reason_from_the_error_a_step_met, later: #180 |
 | R20.16 | A delete is never done on a drive with no trash. - The folder must be there | test_a_drive_without_a_trash_refuses_a_delete, test_a_step_that_fails_is_set_aside_with_why_and_the_rest_flow |
-| R20.16 | Sync writes nothing unless the folder's root.json with the paired library id can be read | test_root_json_missing_unreadable_or_anothers_writes_nothing, test_root_json_and_the_claim_are_read_again_before_each_step |
+| R20.16 | Sync writes nothing unless the folder's root.json with the paired library id can be read | test_root_json_missing_unreadable_or_anothers_writes_nothing, test_root_json_and_the_claim_are_read_again_before_each_step, test_nothing_is_written_where_the_music_folder_isnt, test_disk_files_write_nothing_where_the_music_folder_isnt |
 | R20.16 | Nor does it write in a linked folder (R2.3.2) without the mark of this library the scan leaves in it the first time it reaches it | test_a_linked_folder_not_reached_gets_no_step_and_is_said_away, test_a_linked_folder_is_reached_only_with_this_librarys_mark, later: #179 |
 
 ## 20.17. File names

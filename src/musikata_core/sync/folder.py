@@ -313,6 +313,10 @@ def tag_writer(
 # ---------- the values kept beside the files
 
 
+def _rule_line(value: Any) -> str:
+    return str(smart.RULE + json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+
 class Values:
     """A value kept beside the files written into its store (the module's "The values")."""
 
@@ -333,6 +337,18 @@ class Values:
         if scope == merge.RULE:
             return self._rule(key, value)
         return []  # a color: the cluster's (engine); a dismissal: #180's
+
+    def holds(self, scope: str, key: str, value: Any) -> bool:
+        """Whether the playlist's file at `key` holds the list or rule `value` now, as `write`
+        writes it: what recovery asks of one a crash may have caught written (A8.13)."""
+        if not os.path.isfile(scanner.full_path(self.root, key)):
+            return False
+        p, folder = self._read(key), posixpath.dirname(key)
+        if scope == merge.RULE:
+            return p.header[:1] == (_rule_line(value),)
+        there = [playlists.resolve(e.location, folder, self.root) or e.location for e in p.entries]
+        wanted = [str(x[0]) for x in value if isinstance(x, list) and len(x) == 2]
+        return [merge.nfc(x) for x in there] == [merge.nfc(x) for x in wanted]
 
     def _read(self, key: str) -> playlists.Playlist:
         try:
@@ -361,7 +377,7 @@ class Values:
 
     def _rule(self, key: str, value: Any) -> list[str]:
         p = self._read(key)
-        line = smart.RULE + json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        line = _rule_line(value)
         header = [h for h in p.header if not h.upper().startswith(smart.RULE)]
         self._write(key, replace(p, header=(line, *header)))
         return [key]

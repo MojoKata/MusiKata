@@ -24,7 +24,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
-from fakes import FakeClock
+from fakes import FakeClock, root_json
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -59,6 +59,12 @@ T0 = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
 T0_MS = round(T0.timestamp() * 1000)
 OLD = T0_MS - 10 * 60_000  # a file last changed ten minutes ago
 A, B, C = "a" * 8 + "-0000-4000-8000-" + "a" * 12, "b" * 8 + "-0000-4000-8000-" + "b" * 12, "c"
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    root_json(tmp_path)
 
 
 def sha(data: bytes) -> str:
@@ -1478,7 +1484,16 @@ def test_the_logs_data_frames_go_as_the_bucket_lets_them_and_those_received_coun
 def root(tmp_path):
     r = tmp_path / "Music"
     (r / ".musikata" / "sync").mkdir(parents=True)
+    root_json(r)
     return str(r)
+
+
+def test_disk_files_write_nothing_where_the_music_folder_isnt(tmp_path):
+    root = tmp_path / "mount"
+    root.mkdir()
+    files = transfer.DiskFiles(str(root))
+    want = transfer.Want(transfer.FILE, "a" * 64, "A/x.flac", 3, "b" * 64)
+    assert not files.write(want, 0, b"abc") and os.listdir(root) == []
 
 
 @pytest.mark.realdisk
@@ -1808,6 +1823,7 @@ def test_each_kind_spliced_on_disk_is_the_senders_file_byte_for_byte(encoded, tm
     rel = f"A/x.{ext}"
     mine, theirs = os.path.join(root, rel), str(tmp_path / f"theirs.{ext}")
     os.makedirs(os.path.dirname(mine))
+    root_json(root)
     shutil.copyfile(encoded[kind], mine)
     shutil.copyfile(encoded[kind], theirs)
     song = {"title": "Signal Fires", "artist": "Lumen Drift", "year": 2019, "genre": ["Rock"]}
@@ -1836,7 +1852,7 @@ def test_two_copies_on_real_disks_move_a_file_and_its_outside_change(tmp_path):
     clock = FakeClock(T0)
     roots = [str(tmp_path / n) for n in ("x", "y")]
     for r in roots:
-        os.makedirs(r)
+        root_json(r)
     data = body(1000)
     with open(os.path.join(roots[1], "song.flac"), "wb") as f:
         f.write(data)
@@ -1853,7 +1869,7 @@ def test_two_copies_on_real_disks_move_a_file_and_its_outside_change(tmp_path):
         assert f.read() == data
     apply.rename_new(os.path.join(roots[0], ".song.flac.musikata-sync"),
                      os.path.join(roots[0], "song.flac"))  # fmt: skip
-    assert x.t.want([]) == [] and os.listdir(roots[0]) == ["song.flac"]
+    assert x.t.want([]) == [] and sorted(os.listdir(roots[0])) == [".musikata", "song.flac"]
 
 
 # ---------- the simulation
