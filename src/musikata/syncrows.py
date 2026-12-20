@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
 
-from musikata_core.sync import apply, listings, merge, replica
+from musikata_core.sync import apply, dismissals, listings, merge, replica
 from musikata_core.sync import log as logs
 from musikata_core.sync.listings import Listing
 
@@ -233,8 +233,12 @@ def _about(x: Listing, songs: Mapping[str, Song], who: Mapping[str, Who]) -> tup
             return _settings().get(key, key), ""
         if x.field == merge.COLOR:
             return _name(key, who), ""
-        if x.field == merge.DISMISSED:
-            return "", ""
+        if x.field == merge.DISMISSED:  # (`page`: by its song's hash)
+            s = songs.get(key)
+            if s is not None:
+                return s.title, s.artist
+            n = dismissals.read_key(key)
+            return (posixpath.basename(n.about) if n is not None else ""), ""
         name = posixpath.basename(key)
         return (name if x.field == merge.EXCLUDED else posixpath.splitext(name)[0]), ""
     if len(x.songs) == 1:
@@ -284,8 +288,16 @@ def songs_at(c: sqlite3.Connection, paths: Iterable[str]) -> dict[str, Song]:
 def page(c: sqlite3.Connection, found: Collection[Listing], who: Mapping[str, Who]) -> Page:
     """Every listing as its row, the latest change first."""
     songs = songs_at(c, (p for x in found for p, _ in x.songs))
+    for x in found:
+        n = dismissals.read_key(x.key or "") if x.field == merge.DISMISSED else None
+        if n is not None and n.hash is not None and x.key is not None:
+            r = c.execute("SELECT path FROM song WHERE audio_hash = ? ORDER BY path LIMIT 1",
+                          (n.hash,)).fetchone()  # fmt: skip
+            if r is not None:
+                songs |= {x.key: songs_at(c, [str(r[0])])[str(r[0])]}
     rows = sorted((row_of(x, songs, who) for x in found), key=lambda r: (-r.time, r.id))
-    places = {s.id: (path, s.album) for path, s in songs.items()}
+    about = {i for r in rows for i in r.songs}
+    places = {s.id: (path, s.album) for path, s in songs.items() if s.id in about}
     return Page(tuple(rows), frozenset(i for r in rows for i in r.songs), places)
 
 

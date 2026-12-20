@@ -672,3 +672,15 @@ def test_the_tours_change_history_draws_x11s_entries_and_x12s_question(qapp):
         "07 Lanternlight.flac", "08 Undertow.flac", "09 Low Tide Lights.flac"
     ]  # fmt: skip
     assert tour.history_shown("X03", NOW) is None
+
+
+def test_other_copies_dismissals_are_handed_on_once_each_time_they_change(qapp):
+    """R20.24: to Needs attention (`dismissing`), which tells the engine those it took."""
+    sync = Sync(settings.Sync(), "Laptop", lambda *a: None)
+    told = []
+    sync.dismissing.connect(told.append)
+    sync.took({"k": True})  # with no engine: nothing
+    for waiting in ((("k", True),), (("k", True),), ()):
+        sync.go(paired(folder_=folder(dismissals=waiting)), "Laptop")
+    assert told == [{"k": True}, {}]
+    sync.close()

@@ -33,7 +33,7 @@ from test_sync_engine import (  # noqa: F401 (fixtures)
 from waits import WAIT_S
 
 from musikata_core import db, scanner, settings
-from musikata_core.sync import apply, claim, folder, listings, merge, record, store
+from musikata_core.sync import apply, claim, folder, listings, merge, record, replica, store
 from musikata_core.sync import journal as journals
 from musikata_core.sync import log as logs
 from musikata_core.sync.engine import CLOSE
@@ -814,3 +814,21 @@ def test_a_copy_that_leaves_keeps_its_listings_until_settled_after_a_restart_too
     assert store.load_listings(folder.root).kept.listings == ()
     again.settle_left("b" * 64)  # already off it
     assert again.state().notice is not None
+
+
+@slow
+def test_the_dismissals_the_app_took_are_marked_in_the_record(make, tmp_path):  # noqa: F811
+    """R20.24: shown until taken, then kept in record.json's `values`, so a restart takes none
+    again."""
+    _, laptop = paired_with_songs(make, tmp_path)
+    assert advancing(laptop, lambda: laptop.state().folder is not None)
+    assert advancing(laptop, lambda: laptop.replica.record is not None)
+    key = "album-differs:LD"
+    laptop.call(lambda: setattr(laptop.replica, "dismissals", ((key, True),)))
+    laptop.took({key: True})
+    assert wait_until(
+        lambda: (
+            replica.written_values(laptop.replica.record).get((merge.DISMISSED, key)) is True
+            and laptop.state().folder.dismissals == ()
+        )
+    )

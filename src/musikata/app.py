@@ -853,7 +853,7 @@ def load(
     # is on with this root open, and kept off while the root can't be written (R20.1)
     sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip,
                    journal, live, clock, index)  # fmt: skip
-    follow_sync(sync, library, player, changes)
+    follow_sync(sync, library, player, changes, needs)
     # a sync problem's panel (R20.23), docked where the other two are
     sync_panel = SyncPanel(
         root, library.property("attention"), index.read, sync, changes, writing, art.to_trash,
@@ -1050,15 +1050,20 @@ def write_options(live: Live) -> dict[str, Any]:
             "rating_scale": t.rating_scale}  # fmt: skip
 
 
-def follow_sync(sync: Sync, library: Library, player: Player, changes: ChangeHistory) -> None:
+def follow_sync(
+    sync: Sync, library: Library, player: Player, changes: ChangeHistory, needs: Attention
+) -> None:
     """Sync's engine told what it follows (A8.19): each scan of the folder ended (sync scans it
     too), the song that stopped playing (its changes set aside tried again, A8.17); and Change
     history given the cluster's names for the received batches' lines (X11), and the message bar
-    what sync says of a shared folder's claim (R20.20); and Needs attention its listings."""
+    what sync says of a shared folder's claim (R20.20); and Needs attention its listings, and other
+    copies' dismissals (R20.24)."""
     library.scanEnded.connect(sync.scanned)
     player.nowPlaying.connect(sync.playing)
     sync.membersChanged.connect(changes.set_members)
     sync.said.connect(changes.say)
+    sync.dismissing.connect(needs.take_dismissals)  # R20.24
+    needs.took.connect(sync.took)
     attention_page = library.property("attention")  # its Sync group (R20.23)
     sync.grouped.connect(attention_page.set_sync)
     attention_page.set_sync(*sync.group())

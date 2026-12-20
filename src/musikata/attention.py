@@ -108,6 +108,7 @@ from musikata_core.clock import Clock
 from musikata_core.duplicates import KEEP, TRASH, Choice, Plan
 from musikata_core.headings import Heading
 from musikata_core.online import identify as online_identify
+from musikata_core.sync import dismissals
 from musikata_core.sync import journal as sync_journal
 from musikata_core.sync.listings import Listing
 from musikata_core.tags import Batch, Failed, Job, Outcome, Tags, Written
@@ -1152,6 +1153,10 @@ class AttentionModel(QAbstractListModel):
         h = self.heading_at(row)
         return h.entry if h is not None else None
 
+    def every_entry(self) -> tuple[tuple[Entry, ...], tuple[Entry, ...]]:
+        """The entries as last found, and those dismissed."""
+        return tuple(self._survey.entries), tuple(self._survey.dismissed)
+
     def entries_of(self, *kinds: str) -> list[Entry]:
         """The entries of `kinds` not dismissed, as last found: the tour's."""
         return [e for e in self._survey.entries if e.kind in kinds]
@@ -1759,6 +1764,16 @@ def _gone() -> bool:
 # ---------- the actions and Ignore ----------
 
 
+def _tags_of(index: db.Index) -> Callable[[str], Tags | None]:
+    """A song's tags as the index holds them, by its path: what a dismissal's key is made of."""
+
+    def tags_of(path: str) -> Tags | None:
+        song = ratings.song_of(index.read(), path)
+        return song.tags if song is not None else None
+
+    return tags_of
+
+
 def logged(
     root: str,
     index: db.Index,
@@ -1771,10 +1786,7 @@ def logged(
     if journal is None or not journal.logging or not kept:
         return
 
-    def tags_of(path: str) -> Tags | None:
-        song = ratings.song_of(index.read(), path)
-        return song.tags if song is not None else None
-
+    tags_of = _tags_of(index)
     try:
         journal.log([
             (sync_journal.restored if d.modified == attention.RESTORED else sync_journal.dismissed)(
@@ -1802,6 +1814,8 @@ class Attention(QObject):
     `.musikata` is watched for another computer's dismissals. `history` says why one couldn't be
     kept. A playlist's missing entry (R8.7) is its page's, Find there (decision 1)."""
 
+    took = Signal(object)  # other copies' dismissals taken here (R20.24), by key: sync's
+    _took = Signal(object, bool)  # from the worker: those, and whether any was written
     _kept = Signal(str)  # a dismissal or a restoral kept (""), or why not
     _reread = Signal()
     _fallback = Signal(str)  # Show in folder had no way to select the file: its folder opened
@@ -1849,7 +1863,10 @@ class Attention(QObject):
         self.journal: sync_journal.Journal | None = None
         self._watcher: watch.Watcher | None = None
         self._closed = False
+        self._dismissing: dict[str, bool] = {}  # those still to take
         self._kept.connect(self._on_kept)
+        self._took.connect(self._on_took)
+        model.surveyed.connect(self._take)  # what is found again may be what one waits for
         self._reread.connect(self._on_reread)
         self._fallback.connect(self._on_fallback)
 
@@ -2092,6 +2109,48 @@ class Attention(QObject):
             self._kept.emit(f"It wasn't {what}: {why}" if why else "")
 
         self._submit(job)
+
+    # ---------- other copies' dismissals (R20.24) ----------
+
+    @Slot(object)
+    def take_dismissals(self, waiting: Mapping[str, bool]) -> None:
+        """Dismissals (True) and restorals made on other computers, by key, not taken here yet."""
+        self._dismissing = dict(waiting)
+        self._take()
+
+    def _take(self, _survey: object = None) -> None:
+        """Those waiting matched to what is found here (`sync.dismissals`), off this thread, and
+        kept as this computer's own are, but for the log, which has them."""
+        if not self._dismissing or self._closed:
+            return
+        pending, (entries, gone) = dict(self._dismissing), self._model.every_entry()
+        index, root = self._index, self._root
+        changed = rootfiles.time_text(self._clock.now())
+
+        def job() -> None:
+            made = dismissals.take(
+                pending, entries, gone,
+                lambda e: sync_journal.key_of(root, e.kind, e.about, e.hash, _tags_of(index)),
+                changed,
+            )  # fmt: skip
+            if made.kept:
+                try:
+                    rootfiles.save_ignored(rootfiles.ignored_of(root), made.kept)
+                except rootfiles.IgnoredError as err:  # tried again when the page is found again
+                    log.warning("other computers' dismissals wait: %s", err.why)
+                    return
+                index.write(lambda c: rootfiles.load_ignored(c, made.kept)).result()
+            if made.taken:
+                self._took.emit(dict(made.taken), bool(made.kept))
+
+        self._submit(job)
+
+    @Slot(object, bool)
+    def _on_took(self, taken: Mapping[str, bool], wrote: bool) -> None:
+        self._dismissing = {k: v for k, v in self._dismissing.items() if taken.get(k) is not v}
+        self.took.emit(taken)
+        if wrote and not self._closed:
+            self._model.refresh()
 
     def restore(self, e: Entry) -> None:
         """Restore (R2.8, the Ignored chip): the problem shown again, and its marks, on every

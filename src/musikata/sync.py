@@ -1003,6 +1003,8 @@ class EngineLike(Protocol):
 
     def settle_left(self, listing: str) -> None: ...
 
+    def took(self, taken: Mapping[str, bool]) -> None: ...
+
     def holds(self, songs: Iterable[tuple[str, str | None]]) -> list[Row]: ...
 
     def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]: ...
@@ -1041,6 +1043,7 @@ class Sync(QObject):
     said = Signal(str)  # a short message for the window (R6.7): of a shared folder's claim
     indexMoved = Signal()  # noqa: N815  # the folder took another library id: opened again
     grouped = Signal(object, object, bool)  # the Sync group's listings, as `group` has them
+    dismissing = Signal(object)  # other copies' dismissals not taken here yet (R20.24), by key
     _arrived = Signal(object)  # a State, from the sync thread
     _reached = Signal()  # "never reached" cleared, from the sync thread
 
@@ -1071,6 +1074,7 @@ class Sync(QObject):
         self._state: engine.State | None = None
         self._question: dict[str, Any] | None = None  # Unpair's, while it asks (S12)
         self._moved = False  # the index moved under another id, said once
+        self._dismissing: dict[str, bool] = {}
         self._told = ""  # the sharer said to be away (`claim_said`)
         self._last_limit = config.limit or LIMIT_DEFAULT  # MB/s, for MB/s chosen again
         self._playing = ""  # the song playing, by its full path ("" for none)
@@ -1456,6 +1460,16 @@ class Sync(QObject):
 
     def _regroup(self) -> None:
         self.grouped.emit(*self.group())
+        folder = self._state.folder if self._state is not None else None
+        waiting = dict(folder.dismissals) if folder is not None else {}
+        if waiting != self._dismissing:
+            self._dismissing = waiting
+            self.dismissing.emit(waiting)
+
+    def took(self, taken: Mapping[str, bool]) -> None:
+        """Needs attention has taken these dismissals (`engine.Engine.took`)."""
+        if self._engine is not None:
+            self._engine.took(taken)
 
     def group(self) -> tuple[list[Listing], dict[str, syncrows.Who], bool]:
         """What the Sync group in Needs attention shows (R20.23): the listings, the computers and

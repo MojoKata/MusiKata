@@ -1901,6 +1901,17 @@ class Engine:
         with self._rlock:
             return self.replica.renames(paths) if self.replica is not None else ({}, {})
 
+    def took(self, taken: Mapping[str, bool]) -> None:
+        """The dismissals Needs attention has taken (R20.24, `State.folder.dismissals`)."""
+
+        def go() -> None:
+            with self._rlock:
+                if self.replica is not None:
+                    self.replica.dismissals_taken(taken)
+            self._changed()
+
+        self._later(go)
+
     def stopped_playing(self, path: str) -> None:
         """A song stopped playing (A8.17): its changes set aside tried again."""
 

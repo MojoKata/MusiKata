@@ -336,7 +336,7 @@ class Values:
             return self._list(key, value)
         if scope == merge.RULE:
             return self._rule(key, value)
-        return []  # a color: the cluster's (engine); a dismissal: #180's
+        return []  # a color: the cluster's (engine)
 
     def holds(self, scope: str, key: str, value: Any) -> bool:
         """Whether the playlist's file at `key` holds the list or rule `value` now, as `write`

@@ -1588,3 +1588,60 @@ def test_a_dismissal_and_its_restoral_are_logged_for_sync_by_their_key(root, ind
 
     attention_app.logged(root, index, rootfiles.dismissals(index.read()), Broken())
     assert "couldn't be logged" in caplog.text
+
+
+def test_what_another_computer_ignored_is_ignored_here_once_and_restored_as_it_restores(
+    root, index, qtbot
+):
+    """R20.24: every kind on the page, by the key its Ignore logs, taken as another copy's: kept in
+    ignored.json and not logged again; one whose song isn't here waits; taken once, a change of
+    the file brings the problem back for good; its restoral brings back the rest."""
+    needs, model = make(root, index)
+    told = []
+    needs.took.connect(told.append)
+    try:
+        index.write(lambda c: c.execute(  # a real file's time, not 1970's
+            "UPDATE song SET mtime_ns = 1700000000000000000 WHERE path LIKE 'LD/%'"
+        )).result()  # fmt: skip
+        model.refresh()
+        entries = list(model.every_entry()[0])
+        assert {e.kind for e in entries} >= {"album-differs", "names-artist", "unreadable"}
+        tags_of = attention_app._tags_of(index)
+        keys = {attention_app.sync_journal.key_of(root, e.kind, e.about, e.hash, tags_of): True
+                for e in entries}  # fmt: skip
+        away = f"{attention.ENCODING}:{'f' * 64}:t:c"
+        needs.journal = journal = FakeJournal()
+        needs.take_dismissals({**keys, away: True})
+        qtbot.waitUntil(lambda: told == [keys] and model.total() == 0, timeout=WAIT)
+        assert journal.logged == [] and needs._dismissing == {away: True}
+        assert len(rootfiles.read_ignored(rootfiles.ignored_of(root)).entries) == len(entries)
+        index.write(lambda c: c.execute(
+            "UPDATE song SET mtime_ns = mtime_ns + 1000000000 WHERE path = 'MO/broken.mp3'"
+        )).result()  # fmt: skip
+        model.refresh()
+        assert model.total() == 1  # what waits is tried again, what was taken isn't
+        qtbot.wait(50)
+        assert model.total() == 1 and len(told) == 1
+        needs._clock.advance(seconds=60)
+        needs.take_dismissals(dict.fromkeys(keys, False))
+        qtbot.waitUntil(lambda: len(told) == 2 and not model.every_entry()[1], timeout=WAIT)
+        assert told[1] == dict.fromkeys(keys, False)
+    finally:
+        needs.close()
+
+
+def test_other_computers_dismissals_wait_while_ignored_json_cant_be_written(
+    root, index, qtbot, caplog
+):
+    needs, model = make(root, index)
+    told = []
+    needs.took.connect(told.append)
+    try:
+        with open(rootfiles.ignored_of(root), "w", encoding="utf-8") as f:
+            f.write('{"format": 99, "entries": []}')
+        name = next(e for e in model.every_entry()[0] if e.kind == attention.NAMES_ARTIST)
+        needs.take_dismissals({f"{name.kind}:{name.about}": True})
+        qtbot.waitUntil(lambda: "dismissals wait" in caplog.text, timeout=WAIT)
+        assert told == [] and needs._dismissing
+    finally:
+        needs.close()

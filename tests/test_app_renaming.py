@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import tree
 from fakes import FakeClock, played, wav
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 from waits import WAIT
 
 from musikata import attention as app_attention
@@ -305,6 +305,8 @@ def test_a_read_only_root_refuses_the_rename_and_moves_nothing(root, qtbot):
 
 class Model(QObject):
     """Needs attention's list as the actions ask it."""
+
+    surveyed = Signal(object)
 
     def __init__(self, entries, songs=()):
         super().__init__()

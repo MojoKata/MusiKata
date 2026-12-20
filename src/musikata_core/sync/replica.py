@@ -37,7 +37,8 @@ file fetched whole makes the next batch. A batch that made a file change writes 
 exclusion, an ordinary playlist's list, a smart one's rule, a computer's color) are written into
 this copy's own stores by the batch (`Values`), never logged again; the record keeps those
 written (`values` in record.json), so a crash between writes them again, and only what changed
-since is written. Dismissals are #180's.
+since is written. Dismissals are the app's to match to what it lists (`Shown.dismissals`,
+`dismissals_taken`; `sync.dismissals`), marked in the same `values` once taken.
 
 **The scan** (A8.12): a scan begun before the record was last written is dropped (`record.stale`)
 and done again; then `record.check`: UP brings the record up from the own log's entries; LOG logs
@@ -232,11 +233,26 @@ def values_due(
     landed: Mapping[tuple[str, str], Any], written: Mapping[tuple[str, str], Any]
 ) -> dict[tuple[str, str], Any]:
     """The values to write into this copy's stores: each landed value of a scope sync writes
-    (`WRITTEN`: dismissals are #180's) that differs from what they were last given; a value no
-    longer landed (none of its entries kept) is left as it is."""
+    (`WRITTEN`) that differs from what they were last given; a value no longer landed (none of its
+    entries kept) is left as it is."""
+    return _due(landed, written, WRITTEN)
+
+
+def dismissals_due(
+    landed: Mapping[tuple[str, str], Any], written: Mapping[tuple[str, str], Any]
+) -> tuple[tuple[str, bool], ...]:
+    """The landed dismissals (True) and restorals this copy hasn't taken, by key: the app's."""
+    return tuple((k, v is True) for (_, k), v in _due(landed, written, {merge.DISMISSED}).items())
+
+
+def _due(
+    landed: Mapping[tuple[str, str], Any],
+    written: Mapping[tuple[str, str], Any],
+    scopes: Collection[str],
+) -> dict[tuple[str, str], Any]:
     out = {}
     for key, value in sorted(landed.items()):
-        if key[0] in WRITTEN and (key not in written or merge.canonical(written[key])
+        if key[0] in scopes and (key not in written or merge.canonical(written[key])
                                   != merge.canonical(value)):  # fmt: skip
             out[key] = value
     return out
@@ -371,6 +387,7 @@ class Shown:
     alone: tuple[str, ...] = ()
     kept: tuple[listings.Listing, ...] = ()
     newer: tuple[str, ...] = ()
+    dismissals: tuple[tuple[str, bool], ...] = ()  # landed, not taken here yet (R20.24)
 
 
 # a copy's state on its line, and the folder's on the card (A8.19, R20.6, R20.7)
@@ -733,6 +750,8 @@ class Replica:
         self.alone: tuple[str, ...] = ()
         self.kept: tuple[listings.Listing, ...] = ()
         self.unnamed: tuple[listings.Listing, ...] = ()
+        self.dismissals: tuple[tuple[str, bool], ...] = ()
+        self.taken_since: dict[tuple[str, str], Any] = {}  # (`dismissals_taken`, a batch running)
         # the log's and the transfer's, by the other: the latest only (L3 of the S9 review)
         self.events: deque[tuple[str, object]] = deque(maxlen=EVENTS)
         self.theirs = False  # another computer holds the shared folder's claim: nothing synced
@@ -1202,7 +1221,8 @@ class Replica:
             else:
                 rows[p] = r
         rec = self.record.after(self.log, rows)
-        written = dict(job.written) | dict(done.values)
+        written = dict(job.written) | dict(done.values) | self.taken_since
+        self.taken_since = {}
         # this copy's own saves made while the batch ran (the run holds no lock): a value both
         # wrote is in the store as whichever wrote last, so it is written again next batch
         own = self.log.own
@@ -1217,6 +1237,7 @@ class Replica:
         rec = with_values(rec, written) if written or VALUES in rec.extra else rec
         self.keep_record(replace(rec, extra={**rec.extra, VALUED: valued}))
         self.ran_record = self.record
+        self.dismissals = dismissals_due(job.outcome.library.values, written)
         added = {k: c for k, c in self.aside.changes.items() if k not in job.aside.changes}
         kept = ran.aside.moot(job.plan.songs)
         self.aside = replace(kept, changes={**kept.changes, **added})
@@ -1603,6 +1624,18 @@ class Replica:
 
     # ----- what the app shows
 
+    def dismissals_taken(self, taken: Mapping[str, bool]) -> None:
+        """Dismissals the app has taken (`dismissals`): marked so in the record at once (the
+        journal's next save starts from it), so that each is taken once; those taken while a
+        batch runs are marked again in its record (`ran`)."""
+        if self.record is None:
+            return
+        marks = {(merge.DISMISSED, k): v for k, v in taken.items()}
+        if self.busy:
+            self.taken_since |= marks
+        self.keep_record(with_values(self.record, written_values(self.record) | marks))
+        self.dismissals = tuple((k, v) for k, v in self.dismissals if taken.get(k) is not v)
+
     def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
         """`names.renames` of `paths` in the library as last worked out, and each one's hash."""
         if self.outcome is None or self.plan is None:
@@ -1637,5 +1670,5 @@ class Replica:
             self.want or (FILL if self.filling is not None else ""), self.last, self.stopped,
             len(self.aside.changes), self.aside.listed(now), len(p.waiting) if p else 0,
             tuple(h.listing for h in p.held) if p else (), self.away, self.unnamed, self.alone,
-            self.kept, tuple(newer),
+            self.kept, tuple(newer), self.dismissals,
         )  # fmt: skip
