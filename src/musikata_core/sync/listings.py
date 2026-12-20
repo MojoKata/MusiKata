@@ -60,10 +60,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from musikata_core.sync import log as logs
-from musikata_core.sync.merge import Conflict, Ref, canonical, nfc
+from musikata_core.sync.merge import FILES, LIST, PLACE, RATING, Conflict, Ref, canonical, nfc
+from musikata_core.sync.merge import TRASH as TRASH_
 
 FORMAT = 1
 MISSING, ALONE, APPLY = "missing", "alone", "apply"  # the listings that aren't conflicts: fields
+DELETES, NAMED = "deletes", "name"  # `apply`'s many deletes, and a name some copy can't make
 TRASH, SEND = "trash", "send"  # what settles a missing song, or one only here
 TOGETHER = 20  # past this many songs missing in one scan, one listing for them all (R20.16)
 ONE_ROW = frozenset({MISSING, ALONE})  # kept in listings.json with their one row
@@ -108,14 +110,77 @@ class Listing:
 
 
 def listing_id(
-    name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False, trashed: bool = False
-) -> str:
+    name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False, trashed: bool = False,
+    song: Song | None = None,
+) -> str:  # fmt: skip
     """A listing's id, the same on every copy: its field, key and entries (and, for one whose
-    songs were trashed since, that: its songs' other listings are apart)."""
+    songs were trashed since, that: its songs' other listings are apart; and for two libraries
+    compared, the song: one entry holds many)."""
     doc = [name, key, sorted([list(r) for r in set(entries)]), ahead]
     if trashed:
         doc.append("trashed")
+    if song is not None:
+        doc += [song[0], song[1]]
     return hashlib.sha256(canonical(doc).encode()).hexdigest()
+
+
+PAIRING = "pairing"  # the row over all that differs between two computers
+
+
+NO_VALUES = frozenset({FILES, TRASH_, MISSING, ALONE, APPLY, NAMED, DELETES, PAIRING})
+
+
+def compared(field: str, landed: bool) -> bool:
+    """Whether a listing is of two libraries compared (R20.22): no copy's value landed, where a
+    value does (files at one path all stay; the others are no values)."""
+    return not landed and field not in NO_VALUES
+
+
+def differs(x: Listing) -> bool:
+    return len(x.rows) > 1 and compared(x.field, any(r.landed for r in x.rows))
+
+
+def pairings(found: Iterable[Listing]) -> list[Listing]:
+    """The rows over every listing of two libraries compared still waiting (R20.22), one a pair of
+    computers with two or more: "Desktop and Laptop differ · 214 songs", a row a computer, its
+    value the computer. Worked out each time, never kept: a choice of it is one of each."""
+    by: dict[tuple[str, ...], list[Listing]] = {}
+    for x in found:
+        pair = tuple(sorted({c for r in x.rows for c in r.computers}))
+        if differs(x) and len(pair) == 2:
+            by.setdefault(pair, []).append(x)
+    out = []
+    for pair, xs in sorted(by.items()):
+        if len(xs) < 2:
+            continue
+        songs = tuple(sorted({s for x in xs for s in x.songs}
+                             | {(x.key, None) for x in xs if not x.songs and x.key},
+                             key=_song_key))  # fmt: skip
+        time = max(r.time or 0 for x in xs for r in x.rows)
+        rows = tuple(Row(c, (c,), (), time, songs, False) for c in pair)
+        out.append(Listing(_own_id(PAIRING, *pair), PAIRING, rows, songs))
+    return out
+
+
+def by_hand(x: Listing, entries: Iterable[logs.Entry]) -> bool:
+    """Whether a change of the field, the place or the list that differs, made since, settled a
+    listing of two libraries compared whose own entry was dropped (R20.22, R20.23)."""
+    paths, hashes = {p for p, _ in x.songs}, {h for _, h in x.songs if h}
+    for e in entries:
+        changes = e.obj.get("changes") if e.readable else None
+        for c in changes if isinstance(changes, list) else ():
+            if not isinstance(c, dict):
+                continue
+            if e.kind == logs.PLAYLIST and x.field == LIST and c.get("path") == x.key:
+                return True
+            if c.get("hash") not in hashes and c.get("path", c.get("from")) not in paths:
+                continue
+            fields = c.get("fields")
+            if (e.kind == logs.TAGS and isinstance(fields, dict) and x.field in fields) or (
+                e.kind == logs.RATING and x.field == RATING
+            ) or (e.kind == logs.MOVE and x.field == PLACE):  # fmt: skip
+                return True
+    return False
 
 
 def _refs(c: Conflict) -> frozenset[Ref]:
@@ -125,11 +190,12 @@ def _refs(c: Conflict) -> frozenset[Ref]:
 def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
     """The listings of `merge`'s conflicts: those of one field set by the same entries on several
     songs grouped into one, each value a row; in order of id."""
-    groups: dict[tuple[str, str | None, bool, frozenset[Ref], bool], list[Conflict]] = {}
+    groups: dict[tuple[Any, ...], list[Conflict]] = {}
     for c in conflicts:
-        groups.setdefault((c.field, c.key, c.ahead, _refs(c), c.trashed), []).append(c)
+        one = c.song if compared(c.field, c.landed) else None  # a row a song that differs (R20.22)
+        groups.setdefault((c.field, c.key, c.ahead, _refs(c), c.trashed, one), []).append(c)
     out = []
-    for (name, key, ahead, refs, trashed), cs in groups.items():
+    for (name, key, ahead, refs, trashed, one), cs in groups.items():
         rows: dict[tuple[str, bool, frozenset[Ref]], dict[str, Any]] = {}
         for c in cs:
             won = canonical(c.items[0].value) if c.landed else None
@@ -166,7 +232,7 @@ def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
                 key=lambda r: (-(r.time or 0), canonical(r.value), [_song_key(x) for x in r.songs]),
             )
         )
-        lid = listing_id(name, key, refs, ahead, trashed)
+        lid = listing_id(name, key, refs, ahead, trashed, one)
         out.append(Listing(lid, name, made, tuple(songs), key, ahead, trashed=trashed))
     return sorted(out, key=lambda x: x.id)
 
@@ -354,8 +420,6 @@ def failing(changes: Iterable[Any]) -> list[Listing]:
 
 
 # ---------- names some copy can't make (R20.17)
-
-NAMED = "name"  # a "Can't be named" listing's field; its key the computer
 
 
 def unnamed(

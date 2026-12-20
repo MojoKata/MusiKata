@@ -34,7 +34,7 @@
       }
     },
     "fill": {
-      "description": "a fill from this base under way (A8.10): how far the snapshot's sender had applied each log, and whether this copy is compared back in; gone once the fill's plan is made",
+      "description": "a fill from this base under way (A8.10): how far the snapshot's sender had applied each log, and whether this copy is compared back in; gone once the fill's comparison is logged (A8.12)",
       "type": "object",
       "properties": {
         "upto": {
@@ -59,6 +59,10 @@
         },
         "back": {
           "type": "boolean"
+        },
+        "by": {
+          "type": "string",
+          "description": "the computer whose snapshot it is"
         }
       },
       "required": [

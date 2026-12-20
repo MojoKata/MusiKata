@@ -351,6 +351,52 @@ def test_deletes_kept_a_song_sent_names_taken_and_a_retry(desk, qtbot):
     assert desk.words[-1] == "Trying again" and chip_label(desk) == "Sync (1)"  # still to apply
 
 
+def test_the_row_over_a_pairing_settles_all_that_differs_in_one_entry_undone_as_one(desk, qtbot):
+    """R20.22: Desktop's or Laptop's for every song still listed, applied once."""
+    from test_app_syncrows import apart
+
+    from musikata.syncrows import listed
+    from musikata_core import history
+    from musikata_core.sync import choices, replica
+
+    was = tags.read(desk.lib.full(SONG))
+    other = (MP3, desk.lib.look(MP3).hash)
+    found = [
+        apart("title", "Theirs", "Mine", lid="a", songs=((SONG, desk.hash),)),
+        apart("year", 2001, 2002, lid="b", songs=((SONG, desk.hash),)),
+        apart("place", "LD/Moved.mp3", MP3, lid="c", songs=(other,)),
+    ]
+    rest = of(desk, "genres", (["X"], [DESKTOP]), (["Y"], [LAPTOP]), lid="z", at=1)
+    desk.model.set_sync(listed(replica.Shown(kept=(*found, rest))), WHO, True)
+    desk.model.choose("sync")
+    desk.model.click(0, False, False)
+    p = desk.panel
+    assert p.property("heading") == "Desktop and Laptop differ · 2 songs"
+    assert [(c["text"], c["checked"], c["pin"]) for c in p.property("choices")] == [
+        ("Laptop's", False, True), ("Desktop's", False, False)]  # fmt: skip
+    assert p.property("applyLater") == "Choose one first" and len(p.property("songNames")) == 2
+    entries = applied(desk, qtbot, 1)
+    settled_ = [c for e in entries if e.kind == logs.SETTLE for c in e.obj["changes"]]
+    assert {c["listing"]: c["value"] for c in settled_} == {
+        "a": "Theirs", "b": 2001, "c": "LD/Moved.mp3"}  # fmt: skip
+    assert year_of(desk) == 2001 and os.path.isfile(desk.lib.full("LD/Moved.mp3"))
+    assert desk.words == ["Kept Desktop's for 2 songs that differed"]
+    assert (
+        p.property("heading") == "Genre changed on two computers" and chip_label(desk) == "Sync (1)"
+    )
+    folder_ = history.folder_of(desk.lib.root)
+    (name,) = [n for n in os.listdir(folder_) if n.endswith(".json")]
+    entry = history.read(folder_, name)
+    record = desk.lib.recording(name)
+    assert choices.undoing(entry, desk.lib.journal, record)
+    plan = history.plan(entry, desk.lib.root, history.finder(desk.lib.index.read()))
+    assert len(plan.files) == 2 and was is not None
+    undone = record._also()
+    assert [w.kind for w in undone] == [logs.UNSETTLE] * 3
+    again = choices.read_all(record._settle)
+    assert [k.undo for k in again] == [True] * 3 and choices.read_all({"all": [{}]}) is None
+
+
 def test_a_choice_refused_leaves_the_problem_and_says_why(desk, qtbot):
     record = desk.lib.recording()
     record._read_only = lambda: True

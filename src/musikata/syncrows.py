@@ -12,6 +12,8 @@ window. The page's model (musikata.attention) lists the rows and the chip's menu
   removed 1,204 songs") or by what it is about: a playlist, a folder, a setting, a computer.
 - **The kinds** (`KINDS`, `kind_of`): Changed, Two files, Moved, Trashed and edited, Missing,
   Removed, Differs, Couldn't apply and Can't be named.
+- **Two libraries compared** (R20.22): "Title differs between Desktop and Laptop", and one row over
+  them all, the grid's first: "Desktop and Laptop differ · 214 songs".
 - **The order**: the latest change first, those with no time (a name, a song only here) last.
 
 `page` reads the songs' names from the index a few hundred at a time and makes every row, so a
@@ -92,6 +94,7 @@ class Row:
     time: int = 0
     songs: tuple[int, ...] = ()
     words: tuple[str, ...] = ()
+    over: bool = False  # the row over every other that differs between two computers (R20.22)
 
     @property
     def whole(self) -> bool:
@@ -119,7 +122,7 @@ class Page:
         """Each song's rows."""
         out: dict[int, list[Row]] = {}
         for r in self.rows:
-            for song in r.songs:
+            for song in r.songs if not r.over else ():  # its songs' own rows say it
                 out.setdefault(song, []).append(r)
         return out
 
@@ -131,12 +134,14 @@ def listed(folder: replica.Shown | None, this: str = "") -> list[Listing]:
     out = {x.id: x for x in (*folder.kept, *folder.holds, *folder.unnamed)}
     out |= {x.id: x for x in listings.failing(folder.listed)}
     out |= {x.id: x for x in listings.alone([(p, None) for p in folder.alone], this)}
-    return list(out.values())
+    return [*listings.pairings(out.values()), *out.values()]
 
 
 def kind_of(x: Listing) -> str:
     """The kind a listing is under in the chip's menu: a tag, a rating and a value kept beside
-    the files are Changed."""
+    the files are Changed; of two libraries compared, each Differs (R20.22)."""
+    if x.field == listings.PAIRING or listings.differs(x):
+        return DIFFERS
     return _KIND_OF.get(x.field, CHANGED)
 
 
@@ -202,6 +207,13 @@ def problem_of(x: Listing, who: Mapping[str, Who]) -> str:
         return "A change couldn't be applied"
     if x.field == listings.ALONE:
         return "Only on this computer"
+    if x.field == listings.PAIRING:
+        return f"{_and(names)} differ · {plural(n, 'song')}"
+    if kind == DIFFERS:
+        what = "File" if x.field == merge.OUTSIDE and _no_song(x) else (
+            "Place" if x.field == merge.PLACE else label_of(x))  # fmt: skip
+        verb = "differ" if what.endswith("tags") else "differs"
+        return f"{what} {verb} between {_and(names)}"
     if kind == FILES:
         files = len(x.rows)
         return "Two files for one song" if files <= 2 else f"{files:,} files for one song"
@@ -222,6 +234,12 @@ def _field(name: str) -> str:
     """A tag's name as Change history says it; another program's tags, and one this version
     doesn't know, in plain words."""
     return "Other tags" if name == merge.OUTSIDE else FIELDS.get(name, name.capitalize())
+
+
+def _no_song(x: Listing) -> bool:
+    """Whether a file that differs isn't a song: its two values are whole hashes alone."""
+    return all(isinstance(r.value, list | tuple) and r.value[1:2] in ([None], (None,))
+               for r in x.rows)  # fmt: skip
 
 
 def _about(x: Listing, songs: Mapping[str, Song], who: Mapping[str, Who]) -> tuple[str, str]:
@@ -245,7 +263,7 @@ def _about(x: Listing, songs: Mapping[str, Song], who: Mapping[str, Who]) -> tup
         path = x.songs[0][0]
         s = songs.get(path)
         return (s.title, s.artist) if s is not None else (_file_name(path), "")
-    if not x.songs or kind_of(x) in (REMOVED, MISSING, NAMED):
+    if not x.songs or kind_of(x) in (REMOVED, MISSING, NAMED) or (x.field == listings.PAIRING):
         return "", ""
     return plural(len(x.songs), "song"), ""  # one field set by the same saves on several
 
@@ -268,6 +286,7 @@ def row_of(x: Listing, songs: Mapping[str, Song], who: Mapping[str, Who]) -> Row
         max((r.time or 0 for r in x.rows), default=0),
         tuple(s.id for s in found),
         tuple(words) or (title,),
+        x.field == listings.PAIRING,
     )  # fmt: skip
 
 
@@ -295,7 +314,8 @@ def page(c: sqlite3.Connection, found: Collection[Listing], who: Mapping[str, Wh
                           (n.hash,)).fetchone()  # fmt: skip
             if r is not None:
                 songs |= {x.key: songs_at(c, [str(r[0])])[str(r[0])]}
-    rows = sorted((row_of(x, songs, who) for x in found), key=lambda r: (-r.time, r.id))
+    rows = sorted((row_of(x, songs, who) for x in found),
+                  key=lambda r: (not r.over, -r.time, r.id))  # fmt: skip
     about = {i for r in rows for i in r.songs}
     places = {s.id: (path, s.album) for path, s in songs.items() if s.id in about}
     return Page(tuple(rows), frozenset(i for r in rows for i in r.songs), places)

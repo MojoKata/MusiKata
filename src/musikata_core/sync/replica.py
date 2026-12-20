@@ -75,7 +75,18 @@ from typing import Any
 
 from musikata_core import history
 from musikata_core.clock import Clock
-from musikata_core.sync import apply, claim, journal, listings, merge, names, record, transfer, wire
+from musikata_core.sync import (
+    apply,
+    claim,
+    compare,
+    journal,
+    listings,
+    merge,
+    names,
+    record,
+    transfer,
+    wire,
+)
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.record import Row
@@ -116,6 +127,7 @@ class Base:
     # and whether it is a copy compared back in; None once the fill's plan is made
     fill: Mapping[str, tuple[int, str]] | None = None
     back: bool = False
+    by: str = ""  # the computer whose snapshot it is: what the comparison names (R20.22)
 
 
 def library_of(
@@ -135,7 +147,7 @@ def base_to_file(library: str, base: Base) -> dict[str, Any]:
            "songs": [rows[p].to_json() for p in rows], "values": values}  # fmt: skip
     if base.fill is not None:
         upto = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(base.fill.items())}
-        out["fill"] = {"upto": upto, "back": base.back}
+        out["fill"] = {"upto": upto, "back": base.back, "by": base.by}
     return out
 
 
@@ -171,7 +183,9 @@ def base_from_file(data: Mapping[str, Any] | None, library: str) -> Base | None:
         return None
     assert snap is not None
     fill, back = fill_of(data.get("fill"))
-    return Base(snap.base, dict(snap.seen), fill, back)
+    found = data.get("fill")
+    by = found.get("by") if isinstance(found, dict) else None
+    return Base(snap.base, dict(snap.seen), fill, back, by if isinstance(by, str) else "")
 
 
 def rows_merged(
@@ -506,6 +520,7 @@ class Done:
     rows: Mapping[str, Row | None] = field(default_factory=dict)
     rescan: bool = False  # a playlist changed since the record: scanned before it is written
     sent: Sequence[Row] = ()  # the files a Keep them left unnamed: this copy sends them back too
+    compared: compare.Made | None = None  # what a fill's comparison logs (`Batch.comparing`)
 
 
 ValueWriter = Callable[[str, str, Any], "Sequence[str] | None"]
@@ -591,6 +606,7 @@ class Batch:
     upto: int = 0  # this copy's own log, its values counted to here
     recorded: Mapping[str, Row] = field(default_factory=dict)  # the record's rows, all of them
     retry: frozenset[Any] = frozenset()  # the changes set aside it tries again
+    comparing: Comparing | None = None  # a fill's plan, whose comparison is still to log
 
     def run(
         self,
@@ -641,7 +657,22 @@ class Batch:
         rows = {p: look(p) for p in touched} if look is not None else {}
         send = [ran.rows[p] for p in sorted(ran.rows) if (p, ran.rows[p].ident) in self.plan.send]
         sent = [r if r.sha256 else replace(r, sha256=whole(r.path)) for r in send]
-        return Done(ran, values, rows, rescan, tuple(r for r in sent if r.sha256))
+        c = self.comparing
+        made = None
+        if c is not None and ran.stopped not in (apply.ROOT, apply.CLAIM):
+            made = compare.logged(c.plan, whole, c.other, c.back_in, c.lists)
+        return Done(ran, values, rows, rescan, tuple(r for r in sent if r.sha256), made)
+
+
+@dataclass(frozen=True)
+class Comparing:
+    """A fill's plan (`record.plan`) whose comparison is to be logged (A8.12): the computer whose
+    snapshot it was, whether this copy is compared back in, and the library's playlists."""
+
+    plan: record.Plan
+    other: str
+    back_in: bool
+    lists: Mapping[str, Any]
 
 
 class Replica:
@@ -748,6 +779,8 @@ class Replica:
         self.stopped = ""
         self.away: tuple[str, ...] = ()
         self.alone: tuple[str, ...] = ()
+        self.comparing: Comparing | None = None
+        self.filled_by = ""  # the computer whose snapshot this folder is filled from
         self.kept: tuple[listings.Listing, ...] = ()
         self.unnamed: tuple[listings.Listing, ...] = ()
         self.dismissals: tuple[tuple[str, bool], ...] = ()
@@ -1037,6 +1070,7 @@ class Replica:
             self._send(out, link, lk, lk.mux.log([{"type": ASK, "part": nxt}]))
             return
         lk.gather = None
+        self.filled_by = lk.other
         self.took(snap)
         out.batch = True
 
@@ -1046,7 +1080,7 @@ class Replica:
         if snap.library != self.library:
             log.warning("a snapshot of another library passed by")
             return
-        self.base = Base(snap.base, dict(snap.seen), dict(snap.upto), self.back_in)
+        self.base = Base(snap.base, dict(snap.seen), dict(snap.upto), self.back_in, self.filled_by)
         for problem in record.carry_on(self.log, snap.seen):
             log.warning("the snapshot: %s", problem)
         if not self.save_base(self.base):
@@ -1124,13 +1158,16 @@ class Replica:
         found = begun.record.extra.get(VALUED)
         mine, upto = own_values(entries, self.log.own, found if isinstance(found, int) else 0)
         written = written_values(begun.record) | mine
-        values = values_due(out.library.values, written)
+        held = {c.path for c in begun.aside.changes.values() if c.reason == asides.LISTING}
+        values = {
+            k: v for k, v in values_due(out.library.values, written).items() if k[1] not in held
+        }  # a playlist that differs waits for its choice (R20.22)
         self.outcome, self.plan = out, p
         self._listings(out, p, entries, worked.missing)
         return Batch(p, dict(worked.rows), begun.aside, begun.applied, begun.senders, values,
                      self.now_ms(), self.library, self.computer, out, scanned=begun.scanned,
                      written=written, upto=upto, recorded=begun.record.rows,
-                     retry=frozenset(begun.retry))  # fmt: skip
+                     retry=frozenset(begun.retry), comparing=self.comparing)  # fmt: skip
 
     def _signature(self, applied: Mapping[str, int]) -> tuple[Any, ...]:
         """What a plan reads but the record (the one the last batch left, `ran_record`): the
@@ -1159,14 +1196,17 @@ class Replica:
             mine_ = listings.alone([(r.path, r.ident) for r in p.here], self.computer)
             self.kept = tuple(sorted({x.id: x for x in (*self.kept, *mine_)}.values(),
                                      key=lambda x: x.id))  # fmt: skip
-        self.alone = () if self.back_in else tuple(r.path for r in p.here)
+        self.alone = ()  # sent to every copy as new files (`_compared`)
         rec = self.record.after(self.log, mine)
         self.save_aside(self.aside)  # the holds first, then the record, then the fill done
         self.keep_record(rec.compared() if self.back_in else rec)
         assert self.base is not None
-        self.base = replace(self.base, fill=None, back=False)
-        if not self.save_base(self.base):
-            log.warning("base.json couldn't be written: the fill's plan is made again at start")
+        lists = {k: v for (scope, k), v in out.library.values.items() if scope == merge.LIST}
+        # logged by the batch that follows (it reads whole hashes); base.json says the fill is
+        # under way until then, so a crash before makes the plan again
+        assert self.base is not None
+        other = self.base.by or min(self.members(), default=self.computer)
+        self.comparing = Comparing(p, other, self.back_in, lists)
         self.filling, self.back_in = None, False
         if self.refill:  # what it waited for came after all: no new snapshot
             self.refill, self.want = False, ""
@@ -1191,6 +1231,8 @@ class Replica:
         strays = {(r.path, r.ident) for r in p.stray}
         kept = [x for x in self.kept if x.field != listings.MISSING
                 and (x.field != listings.ALONE or set(x.songs) <= strays)]  # fmt: skip
+        kept = [x for x in kept if not (listings.differs(x) and not x.entries <= held
+                                        and listings.by_hand(x, entries))]  # fmt: skip
         self.kept = tuple(sorted([*listings.combine(kept, found, held, closed), *missing],
                                  key=lambda x: x.id))  # fmt: skip
         if p.unnamed:
@@ -1256,6 +1298,12 @@ class Replica:
             out.scan = True
         if done.sent:
             self._send_back(done.sent, out)
+        if done.compared is not None and job.comparing is self.comparing:
+            self._compared(done.compared, out)
+        # here, as the changes set aside are this batch's until now; and not by one planned before
+        # the comparison was logged, whose listings aren't worked out yet
+        if job.comparing is None and self.comparing is None:
+            self._settle_held()
         done_ids = {id(s) for s in ran.done}
         left = [s for s in job.plan.steps if id(s) not in done_ids]
         pl = job.plan
@@ -1302,6 +1350,51 @@ class Replica:
             self.keep_record(self.record.after(self.log, self.record.rows), defer=True)
             out.batch = self.due = True
             out.take(self.pump())
+
+    def _compared(self, made: compare.Made, out: Out) -> None:
+        """A fill's comparison logged (R20.22): what differs, then what only this copy holds and
+        its song of two at one path, as new files; the fill then done."""
+        assert self.record is not None and self.base is not None and self.comparing is not None
+        n = len(made.differs)
+        said = f"{n:,} {'song differs' if n == 1 else 'songs differ'} from the library's"
+        sent = "Files of the folder paired"
+        for kind, words, changes in (
+            (logs.DIFFERS, said, made.differs), (logs.FILE, sent, made.files)
+        ):  # fmt: skip
+            for part in compare.split(changes):
+                try:
+                    e = self.log.make(self.computer, self.now_ms(), kind, words, part,
+                                      name=self.name())  # fmt: skip
+                except (logs.OwnLogCut, logs.EntryError) as err:
+                    log.warning("the comparison isn't logged now: %s", err)
+                    return  # tried again with the next batch, and at the next start
+                if not self._kept(e):
+                    return
+        # a song of two at one path is the log's now, kept beside the other: no longer held
+        both = {(h.mine.path, h.mine.ident or "") for h in self.comparing.plan.held
+                if h.mine is not None and compare.both_songs(h)}  # fmt: skip
+        self.aside = self.aside.cleared(both)
+        self.save_aside(self.aside)
+        self.keep_record(self.record.after(self.log, self.record.rows), defer=True)
+        self.comparing = None
+        self.base = replace(self.base, fill=None, back=False)
+        if not self.save_base(self.base):
+            log.warning("base.json couldn't be written: the fill's plan is made again at start")
+        out.batch = self.due = True
+        out.take(self.pump())
+
+    def _settle_held(self) -> None:
+        """The songs held by the comparison let go of once none of their listings waits (A8.12):
+        their changes go on."""
+        waiting = [x for x in self.kept if listings.differs(x)]
+        hashes = {h for x in waiting for _, h in x.songs if h}
+        paths = {p for x in waiting for p, _ in x.songs} | {x.key for x in waiting if x.key}
+        done = {k for k, c in self.aside.changes.items() if c.reason == asides.LISTING
+                and k[1] not in hashes and k[0] not in paths}  # fmt: skip
+        if done:
+            self.aside = self.aside.cleared(done)
+            self.save_aside(self.aside)
+            self.due = True
 
     def failed(self, job: Batch | None) -> Out:
         """A batch's run raised, or working it out did (`job` None) (M3 of the S9 review): nothing

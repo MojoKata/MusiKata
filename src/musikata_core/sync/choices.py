@@ -128,6 +128,17 @@ class Kept:
     undo: bool = False
 
 
+def read_all(kept_: Mapping[str, Any] | None) -> list[Kept] | None:
+    """The choices an entry kept: its one, or each of a choice over many (`choose_all`); None when
+    any isn't of its shape."""
+    every = kept_.get("all") if kept_ is not None else None
+    if not isinstance(every, list):
+        one = read(kept_)
+        return None if one is None else [one]
+    found = [read(k) if isinstance(k, dict) else None for k in every]
+    return [k for k in found if k is not None] if found and None not in found else None
+
+
 def read(kept_: Mapping[str, Any] | None) -> Kept | None:
     """`kept` read back; None for none, or one that isn't of its shape (a file from outside: its
     files are undone, and no choice is)."""
@@ -190,6 +201,37 @@ def choose(
     )
 
 
+def choose_all(
+    chosen: Sequence[tuple[listings.Listing, Any]],
+    root: str,
+    where: Where,
+    write: Callable[[Job], Any],
+    *,
+    record: history.Recording,
+    described: str,
+    picture: Callable[[str], bytes | None] = lambda sha: None,
+    trash: Callable[[str], Any],
+) -> Batch[Any]:
+    """The batch of one choice over many listings (R20.22's row over a pairing), each settled by
+    its own value: one save, one entry in Change history whose Undo takes them all back. A song
+    with several fields that differ is written once, then moved."""
+    tagged: dict[str, dict[str, Any]] = {}
+    moved: list[Job] = []
+    for x, value in chosen:
+        for job in jobs(x, value, root, where, picture):
+            if x.field == merge.PLACE:
+                moved.append(job)
+            else:
+                tagged.setdefault(job.path, {}).update(job.changes)
+    record.choice({"all": [kept(x, value) for x, value in chosen]},
+                  lambda: [w for x, value in chosen for w in settled(x, value)])  # fmt: skip
+    return Batch(
+        [*(Job(path, changes) for path, changes in tagged.items()), *moved],
+        history.with_covers(write, history.folder_of(root), trash),
+        record=record, action=ACTION, description=described, then=lambda: True,
+    )  # fmt: skip
+
+
 def only_here(
     song: Song,
     value: str,
@@ -243,22 +285,27 @@ def undoing(entry: history.Entry, log_: journal.Journal | None, record: history.
     entry: an `unsettle` for a choice, the choice again for an Undo of one. Whether `entry` was a
     choice, and one that can still be taken back: a trash or files at one path, no longer in this
     copy's log (every copy applied it long ago), can't be."""
-    k = read(entry.settle)
-    if k is None or k.listing.field == apply.DELETES:
+    every = read_all(entry.settle)
+    if every is None or any(k.listing.field == apply.DELETES for k in every):
         return False  # (many deletes: every copy has acted on them)
-    if k.undo:
-        record.choice(
-            kept(k.listing, k.value, k.songs), lambda: settled(k.listing, k.value, k.songs)
-        )
+    if every[0].undo:
+        record.choice(_kept_all(every, False), lambda: [
+            w for k in every for w in settled(k.listing, k.value, k.songs)])  # fmt: skip
         return True
-    ref = log_.settle_of(k.listing.id) if log_ is not None else None
-    if ref is None and k.listing.field in journal.JUDGED:
-        return False
-    if ref is None:  # its rows say it all: any entry of the listing stands for it
-        ref = next(iter(sorted(k.listing.entries)), None)
-    if ref is None:
-        return False
-    change = listings.unsettle_change(ref, k.listing)
-    record.choice(kept(k.listing, k.value, k.songs, undo=True),
-                  lambda: [Wrote(logs.UNSETTLE, change)])  # fmt: skip
+    changes = []
+    for k in every:
+        ref = log_.settle_of(k.listing.id) if log_ is not None else None
+        if ref is None and k.listing.field in journal.JUDGED:
+            return False
+        if ref is None:  # its rows say it all: any entry of the listing stands for it
+            ref = next(iter(sorted(k.listing.entries)), None)
+        if ref is None:
+            return False
+        changes.append(listings.unsettle_change(ref, k.listing))
+    record.choice(_kept_all(every, True), lambda: [Wrote(logs.UNSETTLE, c) for c in changes])
     return True
+
+
+def _kept_all(every: Sequence[Kept], undo: bool) -> dict[str, Any]:
+    out = [kept(k.listing, k.value, k.songs, undo) for k in every]
+    return out[0] if len(out) == 1 else {"all": out}

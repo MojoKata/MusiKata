@@ -1004,7 +1004,18 @@ class _Landing:
 
     @staticmethod
     def _winner(frontier: Sequence[Item]) -> Item:
-        return max(frontier, key=lambda x: (x.time, x.ref[0], x.ref[1]))
+        """The latest; of two libraries compared, what the kept one holds, until a change or a
+        choice, made after seeing them or not (`_differ`)."""
+        return max(frontier, key=lambda x: (x.kind != logs.DIFFERS, x.time, x.ref[0], x.ref[1]))
+
+    def _differ(self, frontier: list[Item], e: _E, other: str, pair: Any) -> list[Item]:
+        """A value two libraries compared hold otherwise (A8.12): the kept one's (`other`'s) and
+        the author's own, both of the one entry, neither landed over the other."""
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise _Bad("a value that differs isn't two")
+        kept = [x for x in frontier if x.ref != e.ref and not self.causal.before(x.ref, e.ref)]
+        return [*kept, Item(e.ref, other, e.time, pair[0], e.kind),
+                Item(e.ref, e.computer, e.time - 1, pair[1], e.kind)]  # fmt: skip
 
     def _set(self, frontier: list[Item], e: _E, value: Any, old: Any = None) -> list[Item]:
         replaced = self._winner(frontier).value if frontier else old
@@ -1129,6 +1140,8 @@ class _Landing:
                 return
             s.outside = self._set(s.outside, e, now, (s.file.sha256, s.file.nonsound))
             self._keep(s, e)
+        elif kind == logs.DIFFERS:
+            self._differing(e, c)
         elif kind == logs.MOVE:
             s = self._place(e, c)
             self.moving[s.sid] = s
@@ -1144,6 +1157,30 @@ class _Landing:
             for x in (s, *self._also(s, e)):  # a split song: each file by its own keeping changes
                 self._trash_by(x, e)
         # other kinds are other modules' (the cluster's, the record's): passed by
+
+    def _differing(self, e: _E, c: Mapping[str, Any]) -> None:
+        """A song, a playlist or a file two libraries compared hold otherwise: each field, its
+        place, its list or its bytes as two values (`compare.differing`)."""
+        other = _str(c, "with").lower()
+        if "lines" in c:
+            pair, key = c["lines"], _path(c, "path")
+            if not isinstance(pair, list):
+                raise _Bad("lines isn't two lists")
+            lists = [_lines(x) for x in pair]
+            self.values[LIST, key] = self._differ(self.values.get((LIST, key), []), e, other, lists)
+            return
+        s = self._song(c)
+        for name, pair in sorted(_fields(c).items()):
+            s.fields[name] = self._differ(s.fields.get(name, []), e, other, pair)
+        if PLACE in c:
+            s.place = self._differ(s.place, e, other, c[PLACE])
+        if OUTSIDE in c:
+            pair = c[OUTSIDE]
+            if not isinstance(pair, list) or not all(
+                isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) for v in pair
+            ):
+                raise _Bad("outside isn't two files")
+            s.outside = self._differ(s.outside, e, other, [tuple(v) for v in pair])
 
     def _trash_by(self, s: _Song, e: _E) -> None:
         """`s` sent to the trash by `e`: standing when `e` came after every change that keeps it."""
@@ -1315,6 +1352,9 @@ class _Landing:
                     who = r.computers[i] if len(r.computers) == len(r.entries) else (
                         r.computers[0] if r.computers else "")  # fmt: skip
                     when, kind = r.time or 0, ""
+                if held is not None and held.kind == logs.DIFFERS and r.computers:
+                    who = r.computers[0]  # both values are of the one entry (`_differ`)
+                    when -= who == held.computer
                 replaced = was if ref in self.ahead else None
                 back.append(Item(ref, who, when, value, kind, replaced))
         if not back:
@@ -1480,7 +1520,7 @@ class _Landing:
         rest = sorted((x for x in frontier if x is not win), key=lambda x: (-x.time, x.ref))
         out = []
         if any(canonical(x.value) != canonical(win.value) for x in rest):  # one value: agreed
-            out.append(Conflict(name, song, key, (win, *rest)))
+            out.append(Conflict(name, song, key, (win, *rest), landed=win.kind != logs.DIFFERS))
         if win.replaced is not None and canonical(win.replaced) != canonical(win.value):
             was = Item(("", 0), "", 0, win.replaced)
             out.append(Conflict(name, song, key, (win, was), ahead=True))
@@ -1530,7 +1570,8 @@ class _Landing:
         for s in self.songs.values():
             if s.sid in self.merged:
                 continue
-            if len(s.outside) > 1 or s.outside_lost:  # outside changes made apart: each loser's
+            apart = len(s.outside) > 1 and self._winner(s.outside).kind != logs.DIFFERS
+            if apart or s.outside_lost:  # outside changes made apart: each loser's
                 win, f = self._winner(s.outside), self._now(s)  # file overwritten (settled too)
                 closed = [x for x in s.outside_lost if canonical(x.value) != canonical(win.value)]
                 for x in [*s.outside, *closed]:
