@@ -685,3 +685,65 @@ def test_every_trash_a_save_makes_keeps_its_place_for_sync_while_paired(root, ch
     assert (kept.path, kept.sha256) == ("LD/cover.jpg", hashlib.sha256(b"new cover").hexdigest())
     assert history_bridge.kept_trash(None, to_trash_at) is to_trash_at
     assert history_bridge.kept_trash(changes, to_trash_at) is not to_trash_at
+
+
+@pytest.mark.slow
+def test_change_history_undoes_a_choice_that_wrote_no_file_and_one_that_trashed(
+    root, changes, qtbot, tmp_path
+):
+    """X11, R20.23: a choice on one of sync's listings is an entry with Undo though it wrote no
+    file; undone, its listing is listed again (an `unsettle`). One that sent a song to the trash is
+    undone too, where any other save's trash can't be: sync brings the song back. With the choice
+    no longer in the log, it is any trash again."""
+    from syncsim import MemoryKeeper
+
+    from musikata_core.sync import choices, journal, listings, record
+    from musikata_core.sync import log as logs
+
+    music, index, paths = root
+    root_json(music)
+    own = "c3c3c3c3-0000-4000-8000-000000000003"
+    log_, keeper = logs.Log(own), MemoryKeeper()
+    look = journal.looker(music)
+    j = journal.Journal(now_ms=lambda: 0, name=lambda: "Laptop")
+    rows = [look("LD/01.flac"), look("LD/02.flac")]
+    j.attach(log_, keeper, ME, record=record.start("lib", own, ME, rows), look=look)
+    changes.journal = j
+
+    def listing(field, *values):
+        songs = (("LD/01.flac", rows[0].hash),)
+        made = tuple(listings.Row(v, (ME,), ((own, n + 9),), 0, songs, n == 0)
+                     for n, v in enumerate(values))  # fmt: skip
+        return listings.Listing(field.ljust(64, "0"), field, made, songs)
+
+    def gone(full):
+        os.remove(full)
+        return True
+
+    def choose(x, value, described):
+        write = art.writer(lambda job: tags.save(job.path, job.changes), gone)
+        out = choices.choose(x, value, music, lambda p, h: p, write, record=changes.recording(),
+                             described=described, trash=gone).run()  # fmt: skip
+        changes.clock_.advance(seconds=1)
+        return out.entry
+
+    def undone(name):
+        with qtbot.waitSignal(changes.messageChanged, timeout=WAIT):
+            changes.undo(name)
+        qtbot.waitUntil(lambda: not changes.property("busy"), timeout=WAIT)
+        return changes.property("message")["text"]
+
+    said = lambda: [logs.read(keeper.entries[own, n]).kind  # noqa: E731
+                    for n in range(1, log_.highest(own) + 1)]  # fmt: skip
+    x = listing("setting", 30, 60)
+    kept = choose(listings.Listing(x.id, "setting", x.rows, (), "a.b"), 30, "Kept 30 days")
+    trashed = choose(listing("trash", "trash", "tags"), "trash", "Moved Small Hours to the trash")
+    started(changes, qtbot)
+    entry = next(r for r in changes.property("rows") if r.get("name") == kept)
+    assert entry["text"] == "Kept 30 days" and entry["line"].endswith("0 files")
+    assert undone(kept) == "Undone: Kept 30 days" and said()[-1] == "unsettle"
+    assert undone(trashed) == "Undone: Moved Small Hours to the trash"
+    assert said() == ["settle", "settle", "unsettle", "unsettle"]
+    j.detach()  # its settle no longer held
+    again = choose(listing("trash", "trash", "tags"), "trash", "Moved it again")
+    assert undone(again) == history_bridge.IN_TRASH

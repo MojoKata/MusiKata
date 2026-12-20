@@ -808,7 +808,8 @@ def test_the_panel_and_the_marks_load_in_the_window_with_no_qml_warning(shell, q
     qtbot.waitUntil(lambda: problems_panel.property("opened"), timeout=WAIT)
     assert page.last_song() is not None and problems_panel.property("song") == page.last_song()
     settled(shell, qtbot)
-    assert len(find(shell, "playAttentionSong")) == 1  # the current row's, the pointer on it
+    # the current row's, the pointer on it; the row the pointer left hides its own a frame later
+    qtbot.waitUntil(lambda: len(find(shell, "playAttentionSong")) == 1, timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_F4)
     qtbot.waitUntil(lambda: not problems_panel.property("opened"), timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_I, Qt.KeyboardModifier.ControlModifier)

@@ -318,9 +318,10 @@ class FakeJournal:
         self.saved_: list[tuple[str, list[object]]] = []
         self.logged: list[object] = []
 
-    def saved(self, root, saved):
+    def saved(self, root, saved, also=()):
         if self.logging:
             self.saved_.append((root, list(saved)))
+            self.logged += list(also)
 
     def log(self, wrote):
         if self.logging:

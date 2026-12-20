@@ -189,7 +189,8 @@ class Entry:
     """One save (R4.9): its file's name, when and on which computer (its id) it was saved, what
     it was (`action`, and `description` in words), the entry it undoes (by name; None), the files
     it wrote, and what of its file couldn't be used (`problems`, for the log); a batch received
-    from other copies (RECEIVED) names their computers (`from_`, A3.5)."""
+    from other copies (RECEIVED) names their computers (`from_`, A3.5); a choice on one of sync's
+    listings, or its Undo, keeps it (`settle`, R20.23: plain data, `sync.choices` reads it)."""
 
     name: str
     time: datetime
@@ -200,6 +201,7 @@ class Entry:
     undoes: str | None = None
     problems: tuple[str, ...] = ()
     from_: tuple[str, ...] = ()
+    settle: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -341,6 +343,8 @@ def document(entry: Entry) -> dict[str, object]:
         doc["undoes"] = entry.undoes
     if entry.from_:
         doc["from"] = list(entry.from_)
+    if entry.settle is not None:
+        doc["settle"] = dict(entry.settle)
     doc["files"] = files
     return doc
 
@@ -578,10 +582,14 @@ def parse(name: str, text: str) -> Entry | Broken:
             continue
         seen.add(f.path)
         files.append(f)
-    if not files:
+    settle = data.get("settle")
+    if settle is not None and not isinstance(settle, dict):
+        problems.append(f"settle isn't a choice: {type(settle).__name__}; left out")
+        settle = None
+    if not files and settle is None:
         return Broken(name, "it names no file it can put back")
     return Entry(name, at, computer, action, description, tuple(files), undoes, tuple(problems),
-                 tuple(sent))  # fmt: skip
+                 tuple(sent), settle)  # fmt: skip
 
 
 # ---------- the history folder ----------
@@ -645,10 +653,9 @@ def save_entry(history: str, entry: Entry) -> Entry:
     when = entry.time
     while os.path.exists(os.path.join(history, name_for(when, entry.computer))):
         when += timedelta(milliseconds=1)
-    written = Entry(
-        name_for(when, entry.computer), when, entry.computer, entry.action, entry.description,
-        entry.files, entry.undoes, from_=entry.from_,
-    )  # fmt: skip
+    written = dataclasses.replace(
+        entry, name=name_for(when, entry.computer), time=when, problems=()
+    )
     text = json.dumps(document(written), indent=2, ensure_ascii=False) + "\n"
     _write(os.path.join(history, written.name), text.encode("utf-8"))
     return written
@@ -804,9 +811,10 @@ def foreseen(
 
 class Logs(Protocol):
     """Where a save is logged in the sync log once it ends (sync.journal.Journal, A8.10): what each
-    file written under `root` gave (`saved`), or values kept beside the files (`log`)."""
+    file written under `root` gave (`saved`, with the choice the save was, `also`), or values kept
+    beside the files (`log`)."""
 
-    def saved(self, root: str, saved: Sequence[object]) -> object: ...
+    def saved(self, root: str, saved: Sequence[object], *, also: Sequence[Any] = ()) -> object: ...
 
     def log(self, wrote: Sequence[Any]) -> object: ...
 
@@ -851,6 +859,19 @@ class Recording:
         self._unkept = ""  # an old cover that couldn't be kept: the entry isn't, then
         self.keeps, self._read_only = keeps, read_only
         self.files: list[FileChange] = []
+        self._settle: Mapping[str, Any] | None = None
+        self._also: Callable[[], Sequence[Any]] = tuple
+
+    def choice(self, settle: Mapping[str, Any], also: Callable[[], Sequence[Any]]) -> None:
+        """The save is a choice on one of sync's listings, or its Undo (R20.23, `sync.choices`):
+        kept in its entry (`settle`), which is written though no file is, and logged with what it
+        wrote (`also`)."""
+        self._settle, self._also = settle, also
+
+    @property
+    def settles(self) -> bool:
+        """Whether the save is a choice, or its Undo."""
+        return self._settle is not None
 
     def ahead(self, job: Job) -> None:
         """A file the save will write, read as it is now and what it will be (`saved`); nothing
@@ -960,7 +981,7 @@ class Recording:
                         " isn't made (R1.5.2)", self._root, action)  # fmt: skip
             raise Unkept(UNKEPT)
         self.files = combined(self.files)
-        if not self.keeps or not self.files:
+        if not self.keeps or not (self.files or self.settles):
             return None
         computer = self._computer()
         if not computer:
@@ -971,8 +992,9 @@ class Recording:
                         self._unkept)  # fmt: skip
             raise Unkept(UNKEPT)
         entry = Entry(
-            "", self._clock.now(), computer, action, description, tuple(self.files), self._undoes
-        )
+            "", self._clock.now(), computer, action, description, tuple(self.files), self._undoes,
+            settle=self._settle,
+        )  # fmt: skip
         try:
             written = save_entry(self._history, entry)
         except OSError as e:
@@ -1000,11 +1022,15 @@ class Recording:
 
     def finished(self, saved: Sequence[object]) -> None:
         """The save ended, having written `saved` (what each file's writer gave): logged in the
-        sync log (A8.10). A fault there is logged and passed by: the save stands."""
-        if self._journal is None or not saved:
+        sync log (A8.10), with the choice it was. A fault there is logged and passed by: the save
+        stands."""
+        if self._journal is None or not (saved or self.settles):
             return
         try:
-            self._journal.saved(self._root, saved)
+            if self.settles:
+                self._journal.saved(self._root, saved, also=self._also())
+            else:
+                self._journal.saved(self._root, saved)
         except Exception:  # noqa: BLE001  (the files are written: the next scan logs them)
             log.exception("the save couldn't be logged for sync; the next scan logs it")
 
@@ -1457,6 +1483,12 @@ def undo(
 
         def then() -> bool:
             return bool(give(computer, moving, False))
+
+    if record is not None and record.settles:  # a choice undone, whatever files that writes
+        given = then
+
+        def then() -> bool:
+            return (given() if given is not None else False) or True
 
     undone = len(todo) + sum(1 for f in moving if not f.change.tags)
     batch: Batch[Written | ImageWritten | Moved | Trashed] = Batch(
