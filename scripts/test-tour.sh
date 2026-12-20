@@ -22,6 +22,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 "$HERE/coworker/bin/deps" register "$HERE"   # the coworker protocol (the coworker/ submodule): remembers MusiKata, mentions what the host lacks
 . "$HERE/scripts/lib-tier1.sh"
 tier1_setup "$HERE"
+tier1_git "$HERE"   # GITDIR, so git is answered in a worktree too
 CPY="/src${PYT#"$HERE"}"
 DEMO="$HERE/build/demo"
 OUT="$HERE/build/tour"
@@ -49,7 +50,7 @@ tour() {   # MUSIC DATA OUT ARGS...: one run, the demo library at MUSIC, DATA as
     shift 3
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e MUSIKATA_DATA=/tmp/data \
         -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONFAULTHANDLER=1 \
-        -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$DEMO/Music:$music:ro" -v "$data:/tmp/data" \
+        -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$GITDIR:$GITDIR:ro" -v "$DEMO/Music:$music:ro" -v "$data:/tmp/data" \
         -v "$out:/out" "$IMG" sh -c \
         'cd /src && PYTHONPATH=/src/src:/site exec "$@"' sh "$CPY" -m musikata --tour /out "$@"
 }

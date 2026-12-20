@@ -70,7 +70,7 @@ keep as people do (their briefs point here):
    Run it locally (`scripts/test-tier1.sh`, under 2 minutes on 8 cores) only when a change is
    broad, touching `tests/conftest.py`, a fixture many tests share, the tooling the tests run on or
    a pinned dependency, or to reproduce a failure CI found; and never twice without a change
-   between the runs. A change that adds or reworks Qt tests runs it once squeezed
+   between the runs. It runs the same from a worktree. A change that adds or reworks Qt tests runs it once squeezed
    (`MUSIKATA_CPUS=2 MUSIKATA_WORKERS=6`) before its pull request ([`testing.md`](testing.md),
    "In parallel").
 
