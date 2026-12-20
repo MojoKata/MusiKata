@@ -6,7 +6,8 @@ import "."
 // warn, info, err; accent for why the equalizer's preset plays, R19.4). A state's chip says one
 // word, and its tooltip (`tip`) the detail: shown on hover, and while the chip has the focus; a
 // screen reader reads it as the chip's description. A quiet chip (`quiet`) says a fact in muted
-// text on a thin outline: which settings file a row of Settings is in (R13.9).
+// text on a thin outline: which settings file a row of Settings is in (R13.9). One that opens a menu
+// (`menu`) ends in a small ▾: Needs attention's Sync (R20.23).
 Rectangle {
     id: chip
     signal clicked()
@@ -14,6 +15,7 @@ Rectangle {
     property string tone: ""            // "" for a filter chip
     property string tip: ""             // the detail, in its tooltip; "" for none
     property bool chosen: false
+    property bool menu: false           // it opens a menu: a small ▾ after its label (R20.23)
     property string icon: tone === "ok" ? "check" : tone === "warn" || tone === "err" ? "attention"
                         : tone === "info" ? "image" : ""
     readonly property color ink: tone === "ok" ? Theme.ok : tone === "warn" ? Theme.warn
@@ -31,7 +33,7 @@ Rectangle {
          : chosen ? Theme.accentSoft : (hover.hovered && !tone ? Theme.hover : Theme.surface)
     border.color: chosen ? Theme.accent : tone === "quiet" ? Theme.borderStrong
                   : (tone ? "transparent" : Theme.border)
-    Accessible.role: tone ? Accessible.StaticText : Accessible.Button
+    Accessible.role: tone ? Accessible.StaticText : menu ? Accessible.ButtonMenu : Accessible.Button
     Accessible.name: chip.label
     Accessible.description: chip.tip
 
@@ -58,6 +60,13 @@ Rectangle {
             text: chip.label
             color: chip.ink
             font { family: Theme.sans; pixelSize: chip.tone ? 12 : 13; weight: chip.chosen ? Font.DemiBold : Font.Normal }
+        }
+        Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: chip.menu
+            name: "chevDown"
+            size: 13
+            color: chip.ink
         }
     }
 }

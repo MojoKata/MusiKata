@@ -108,10 +108,12 @@ from musikata_core.duplicates import KEEP, TRASH, Choice, Plan
 from musikata_core.headings import Heading
 from musikata_core.online import identify as online_identify
 from musikata_core.sync import journal as sync_journal
+from musikata_core.sync.listings import Listing
 from musikata_core.tags import Batch, Failed, Job, Outcome, Tags, Written
 from musikata_core.tags.tools import Planned, Song
 
 from . import problems as panel
+from . import syncrows
 from .covers import song_cover
 from .duplicates import CLEAN, MOVE, Duplicates, bar_text, group_of, move_tip
 from .encodings import FixEncoding
@@ -125,10 +127,12 @@ log = logging.getLogger(__name__)
 
 ROLES = ("type", "title", "line", "icon", "tone", "actions", "about", "first", "last", "song",
          "artist", "where", "selected", "current", "ignored", "link", "parts", "playable",
-         "playNote", "albumId", "albumTitle")  # fmt: skip
+         "playNote", "albumId", "albumTitle", "problem", "pills")  # fmt: skip
 PAGE = 100  # the songs' rows read at a time, as the list shows them
 SOURCE = "Needs attention"  # where the queue says it plays from (R7.2)
 COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
+SYNC = "sync"  # the Sync chip, and its section under All (R20.23)
+SYNC_KEY = (SYNC, "")  # that section, as a heading listed whole
 
 
 # ---------- the chips (L09) ----------
@@ -136,7 +140,7 @@ COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
 LABELS = {
     headings.ALL: "All", "copies": "Copies", "names": "Names", "paths": "Paths",
     "encoding": "Encoding", "unreadable": "Unreadable", "extensions": "Extensions",
-    "unnamed": "Unnamed", "albums": "Albums",
+    "unnamed": "Unnamed", "albums": "Albums", SYNC: "Sync",
     headings.SUGGESTIONS: "Suggestions", headings.IGNORED: "Ignored",
 }  # fmt: skip
 # what each chip lists, its tooltip (decision 7: the chip a word and its count, the rest here)
@@ -150,10 +154,11 @@ WHAT = {
     "extensions": "Files whose extension isn't their format's",
     "unnamed": "Files whose tags and path say nothing",
     "albums": "Albums whose songs differ",
+    SYNC: "What your computers disagree on, or couldn't sync",
     headings.SUGGESTIONS: "No cover, a small cover, an album in one file",
     headings.IGNORED: "Problems you ignored, each with Restore",
 }
-CHIP_NAMES = (headings.ALL, *headings.CHIPS, headings.SUGGESTIONS, headings.IGNORED)
+CHIP_NAMES = (headings.ALL, *headings.CHIPS, SYNC, headings.SUGGESTIONS, headings.IGNORED)
 
 
 def chip_label(name: str, n: int) -> str:
@@ -162,15 +167,30 @@ def chip_label(name: str, n: int) -> str:
     return f"{LABELS[name]} ({n:,})" if n else LABELS[name]
 
 
-def chips_of(counts: Mapping[str, int], chosen: str) -> list[dict[str, Any]]:
+def chips_of(
+    counts: Mapping[str, int], chosen: str, sync: bool = False, kind: str = syncrows.ALL
+) -> list[dict[str, Any]]:
     """The chips (L09): a word each and its count (`chip_label`), its tooltip what it lists,
     without the count; Suggestions after a gap (`gap`), and the one chosen. One a chip each of
-    CHIP_NAMES, so a kind's chip added there (and to LABELS and WHAT) is listed with the rest."""
-    return [
+    CHIP_NAMES, so a kind's chip added there (and to LABELS and WHAT) is listed with the rest.
+    Sync is there only while the library is paired or has listings left (`sync`), opens a menu
+    (`menu`), and names the kind chosen in it with that kind's count (R20.23)."""
+    out = [
         {"name": name, "label": chip_label(name, counts.get(name, 0)), "chosen": name == chosen,
-         "tip": WHAT[name], "gap": name == headings.SUGGESTIONS}
-        for name in CHIP_NAMES
+         "tip": WHAT[name], "gap": name == headings.SUGGESTIONS, "menu": name == SYNC}
+        for name in CHIP_NAMES if name != SYNC or sync
     ]  # fmt: skip
+    if kind != syncrows.ALL:
+        n = counts.get(kind_count(kind), 0)
+        for c in out:
+            if c["name"] == SYNC:
+                c["label"] = f"{syncrows.KINDS[kind]} ({n:,})"
+    return out
+
+
+def kind_count(kind: str) -> str:
+    """Where `chip_counts` keeps the count of one of Sync's kinds, apart from the chips' own."""
+    return f"{SYNC}:{kind}"
 
 
 def count_text(problems_: int, songs: int) -> str:
@@ -229,7 +249,7 @@ FILE_KINDS = (attention.COPIES, attention.UNREADABLE, attention.MISNAMED, attent
 BLANK: dict[str, Any] = {
     "type": "", "title": "", "line": "", "icon": "", "tone": "", "actions": [], "about": "",
     "ignored": False, "song": -1, "artist": "", "where": "", "link": "", "parts": [],
-    "playable": False, "playNote": "", "albumId": -1, "albumTitle": "",
+    "playable": False, "playNote": "", "albumId": -1, "albumTitle": "", "problem": "", "pills": [],
 }  # fmt: skip
 
 
@@ -435,7 +455,24 @@ def words_of(text: str) -> list[str]:
     return [plain(w) for w in text.split()]
 
 
-Row = tuple[str, int, int]  # "head", "song" or "more"; its heading; its song, or the songs more
+# "head", "song" or "more"; its heading; its song, or the songs more. The Sync group's: "synchead",
+# "sync" (the row's place in the grid, second) and "syncmore" (the rows more, third)
+Row = tuple[str, int, int]
+HEADS = ("head", "synchead")
+SYNC_ROWS = ("synchead", "sync", "syncmore")
+
+
+def sync_rows(n: int, section: bool, whole: bool) -> list[Row]:
+    """The Sync group's rows (R20.23), `n` of them listed: each a row under its chip; under All
+    (`section`) its heading, the first 3, then "…and N more", or all when `whole`."""
+    if not n:
+        return []
+    shown = n if whole or not section else headings.cut(n)
+    out: list[Row] = [("synchead", -1, -1)] if section else []
+    out += [("sync", i, -1) for i in range(shown)]
+    if shown < n:
+        out.append(("syncmore", -1, n - shown))
+    return out
 
 
 def rows_of(shown: Sequence[Heading], expanded: Collection[tuple[str, str]]) -> list[Row]:
@@ -636,6 +673,130 @@ class AttentionModel(QAbstractListModel):
         self._generation = 0
         self._found_once = False
         self._choices: dict[str, Choice] = {}  # each group of copies'
+        # the Sync group (R20.23): what it is made from, its rows, those the kind and the search
+        # keep, whether the library is paired, the kind chosen, and the row selected, by its id
+        self._listed: tuple[tuple[Listing, ...], Mapping[str, syncrows.Who]] = ((), {})
+        self._sync = syncrows.Page()
+        self._sync_shown: list[syncrows.Row] = []
+        self._sync_n: dict[str, int] = syncrows.counts(())
+        self._paired = False
+        self._kind = syncrows.ALL
+        self._sync_at = ""
+        self._sync_generation = 0
+
+    # ---------- the Sync group (R20.23) ----------
+
+    def set_sync(
+        self, found: Sequence[Listing], who: Mapping[str, syncrows.Who], paired: bool
+    ) -> None:
+        """Sync's listings as they are now, the cluster's computers by id, and whether the library
+        is paired: the grid made again when any of them changed."""
+        listed = (tuple(found), dict(who))
+        if listed == self._listed and paired == self._paired:
+            return
+        again = listed != self._listed
+        self._listed, self._paired = listed, paired
+        if again:
+            self._read_sync()
+        else:
+            self.chipsChanged.emit()
+
+    def _read_sync(self) -> None:
+        """The grid's rows made from the listings, with their songs' names read from the index:
+        at once while they are few, else on the search thread (A1.3)."""
+        self._sync_generation += 1
+        generation, read, (found, who) = self._sync_generation, self._read, self._listed
+
+        def work() -> syncrows.Page:
+            return syncrows.page(read(), found, who)
+
+        def then(made: syncrows.Page | None) -> None:
+            if generation == self._sync_generation and made is not None:
+                self._sync_found(made)
+
+        if not found:
+            then(syncrows.Page())
+        elif sum(len(x.songs) + 1 for x in found) <= SHORT:
+            then(work())
+        else:
+            self._searcher.submit(("attention-sync", id(self)), work, then)
+
+    def _sync_found(self, made: syncrows.Page) -> None:
+        if made == self._sync:
+            return
+        self._sync, self._sync_n = made, syncrows.counts(made.rows)
+        if not self._sync_n[self._kind]:
+            self._kind = syncrows.ALL  # the last of its kind settled
+        self._shape()
+
+    def _sync_kept(self, words: Sequence[str]) -> list[syncrows.Row]:
+        """The grid's rows the chip, the kind and the search's `words` keep."""
+        if self._chip not in (headings.ALL, SYNC):
+            return []
+        kind = self._kind if self._chip == SYNC else syncrows.ALL
+        rows = [r for r in self._sync.rows if kind in (syncrows.ALL, r.kind)]
+        if words:
+            rows = [r for r in rows if any(all(w in plain(t) for w in words) for t in r.words)]
+        return rows
+
+    @Slot(str)
+    def chooseKind(self, kind: str) -> None:  # noqa: N802
+        """A kind in the Sync chip's menu: Sync chosen, its rows those of that kind."""
+        if kind not in syncrows.KINDS:
+            raise ValueError(f"no such kind: {kind}")
+        self._chip, self._kind = SYNC, kind
+        self._shape()
+
+    def sync_at(self, row: int) -> syncrows.Row | None:
+        """The grid's row at row `row` of the page; None for any other row."""
+        if not 0 <= row < len(self._rows) or self._rows[row][0] != "sync":
+            return None
+        return self._sync_shown[self._rows[row][1]]
+
+    def sync_selected(self) -> str:
+        """The id of the listing whose row is selected; "" for none."""
+        return self._sync_at
+
+    def show_sync(self, title: str) -> None:
+        """The tour's: the grid's last row titled `title` selected, and the group's last row
+        brought into view."""
+        named = [r.id for r in self._sync_shown if title and r.title == title]
+        if named:
+            self._select_sync(named[-1])
+        self.revealRow.emit(len(self._rows) - 1)
+
+    def _sync_places(self) -> list[int]:
+        """The page's rows that are the grid's."""
+        return [n for n, (kind, _, _) in enumerate(self._rows) if kind == "sync"]
+
+    def _press_sync(self, name: str, page: int) -> int | None:
+        """A key that moves among the grid's rows: the row selected, or None for a key that
+        isn't the grid's now (a song is current, or no row is listed)."""
+        places = self._sync_places()
+        if not places or not (self._chip == SYNC or self._sync_at):
+            return None
+        at = next((i for i, n in enumerate(places)
+                   if self._sync_shown[self._rows[n][1]].id == self._sync_at), None)  # fmt: skip
+        last = len(places) - 1
+        to = {"up": -1, "down": 1, "pageup": -page, "pagedown": page}.get(name)
+        if name == "home" or (at is None and to is not None):
+            i = 0
+        elif name == "end":
+            i = last
+        elif to is not None and at is not None:
+            i = min(last, max(0, at + to))
+        else:
+            return None
+        self._select_sync(self._sync_shown[self._rows[places[i]][1]].id)
+        return places[i]
+
+    def _select_sync(self, listing: str) -> None:
+        """The grid's row of `listing` selected ("": none), the songs' selection let go: one panel
+        shows at a time (R2.8.1)."""
+        if listing:
+            self._selection.clear()
+        self._sync_at = listing
+        self._selection_changed()
 
     # ---------- what Library asks of a list ----------
 
@@ -683,6 +844,8 @@ class AttentionModel(QAbstractListModel):
             self._songs = {}
             self._keep_choices()
         self._shape()
+        if found is not None and self._listed[0]:
+            self._read_sync()  # its songs' names, and which the index holds
         if found is not None:
             self.surveyed.emit(self._survey)  # the library views' marks (R2.8.2)
 
@@ -696,10 +859,16 @@ class AttentionModel(QAbstractListModel):
         self.beginResetModel()
         self._shown, self._made, self._by_song = shown, {}, {}
         self._rows = rows_of(shown, self._expanded)
+        self._sync_shown = self._sync_kept(words)
+        self._rows += sync_rows(len(self._sync_shown), self._chip == headings.ALL,
+                                SYNC_KEY in self._expanded)  # fmt: skip
         self._showing = self._search if words else ""
         self._keyed()
         self.endResetModel()
-        if self._selection.keep(self._all_keys):
+        gone = bool(self._sync_at) and all(r.id != self._sync_at for r in self._sync_shown)
+        if gone:
+            self._sync_at = ""
+        if self._selection.keep(self._all_keys) or gone:
             self._selection_changed()
         self.countChanged.emit()
         self.chipsChanged.emit()
@@ -725,19 +894,28 @@ class AttentionModel(QAbstractListModel):
         return self._pending
 
     def chip_counts(self) -> dict[str, int]:
-        """How many headings each chip lists, the search aside (headings.counts)."""
-        return headings.counts(self._page.headings)
+        """How many headings each chip lists, the search aside (headings.counts); Sync's rows a
+        problem each, in All too, and each of its kinds' (`kind_count`)."""
+        out = headings.counts(self._page.headings)
+        n = self._sync_n
+        out[headings.ALL] += n[syncrows.ALL]
+        return {**out, SYNC: n[syncrows.ALL], **{kind_count(k): v for k, v in n.items()}}
 
     def counted(self) -> tuple[int, int]:
-        """The problems and the songs they are about (headings.problem_count)."""
-        return headings.problem_count(self._page.headings)
+        """The problems and the songs they are about, each song once (headings.problem_count),
+        Sync's rows among them."""
+        n, songs = headings.problem_count(self._page.headings)
+        if self._sync.songs:
+            about = {s for h in self._page.headings if h.problem for s in h.songs}
+            songs = len(about | self._sync.songs)
+        return n + len(self._sync.rows), songs
 
     def total(self) -> int:
         """The problems (the sidebar's badge), the search and the chip aside."""
         return self.counted()[0]
 
     def shown(self) -> int:
-        return len(self._shown)
+        return len(self._shown) + len(self._sync_shown)
 
     def wait(self) -> None:
         self._searcher.wait()
@@ -746,8 +924,18 @@ class AttentionModel(QAbstractListModel):
         """A song's row shows no rating."""
 
     def covered(self) -> int:
-        """The songs the headings listed are about (the chip's, and the search's), each once."""
-        return len({song for h in self._shown for song in h.songs})
+        """The songs the headings listed are about (the chip's, and the search's), each once, with
+        those of Sync's rows listed."""
+        return len({song for h in self._shown for song in h.songs}
+                   | {song for r in self._sync_shown for song in r.songs})  # fmt: skip
+
+    def covered_line(self) -> str:
+        """What the chips' right end says: the songs covered; under Sync narrowed by the search
+        or a kind, how many rows are left of all (R20.23)."""
+        left, of = len(self._sync_shown), len(self._sync.rows)
+        if self._chip == SYNC and left < of:
+            return syncrows.left_text(left, of)
+        return covered_text(self.covered())
 
     def empty_text(self) -> str:
         """What the page says with nothing listed; "" while something is, or still to come."""
@@ -848,18 +1036,28 @@ class AttentionModel(QAbstractListModel):
         """A chip: the headings it lists (headings.shown)."""
         if chip not in CHIP_NAMES:
             raise ValueError(f"no such chip: {chip}")
-        self._chip = chip
+        self._chip, self._kind = chip, syncrows.ALL
         self._shape()
 
     @Slot(int)
     def expand(self, row: int) -> None:
         """ "…and N more" at row `row`: the rest of its heading's songs listed in its place."""
+        if 0 <= row < len(self._rows) and self._rows[row][0] == "syncmore":
+            self._expanded.add(SYNC_KEY)
+            first = len(self._sync_shown) - self._rows[row][2]
+            self._list_rest(row, [("sync", i, -1) for i in range(first, len(self._sync_shown))])
+            return
         if not 0 <= row < len(self._rows) or self._rows[row][0] != "more":
             return
         i = self._rows[row][1]
         h = self._shown[i]
         self._expanded.add(h.key)
-        rest = [("song", i, song) for song in h.songs[len(h.songs) - self._rows[row][2] :]]
+        self._list_rest(
+            row, [("song", i, song) for song in h.songs[len(h.songs) - self._rows[row][2] :]]
+        )
+
+    def _list_rest(self, row: int, rest: list[Row]) -> None:
+        """The rows `rest` in the place of "…and N more" at row `row`."""
         self.beginRemoveRows(QModelIndex(), row, row)
         del self._rows[row]
         self._made = {}
@@ -873,8 +1071,13 @@ class AttentionModel(QAbstractListModel):
         self.countChanged.emit()
 
     def heading_at(self, row: int) -> Heading | None:
-        """The heading row `row` belongs to: its own, a song's under it, or its "…and N more"."""
-        if not 0 <= row < len(self._rows):
+        """The heading row `row` belongs to: its own, a song's under it, or its "…and N more";
+        None for the Sync group's rows."""
+        if (
+            not 0 <= row < len(self._rows)
+            or self._rows[row][1] < 0
+            or (self._rows[row][0] == "sync")
+        ):
             return None
         return self._shown[self._rows[row][1]]
 
@@ -907,6 +1110,9 @@ class AttentionModel(QAbstractListModel):
         made = self._made.get(n)
         if made is None:
             kind, i, value = self._rows[n]
+            if kind in SYNC_ROWS:
+                made = self._made[n] = {**self._sync_row(kind, i, value), **self._edges(n)}
+                return made
             h = self._shown[i]
             if kind == "head":
                 made = heading_row(h, self._spreads.get(id(h.entry), ()))
@@ -920,10 +1126,29 @@ class AttentionModel(QAbstractListModel):
                         "playNote": play_note(self.facts([value])) if broken else ""}  # fmt: skip
             else:
                 made = {**BLANK, "type": "more", "title": more_text(value)}
-            last = n + 1 == len(self._rows) or self._rows[n + 1][0] == "head"
-            made = {**made, "first": kind == "head", "last": last}
+            made = {**made, **self._edges(n)}
             self._made[n] = made
         return made
+
+    def _edges(self, n: int) -> dict[str, bool]:
+        """Whether row n is its card's first and its last: a heading starts one, and the grid
+        under the Sync chip is one of its own."""
+        kind = self._rows[n][0]
+        return {"first": kind in HEADS or (kind == "sync" and n == 0),
+                "last": n + 1 == len(self._rows) or self._rows[n + 1][0] in HEADS}  # fmt: skip
+
+    def _sync_row(self, kind: str, i: int, value: int) -> dict[str, Any]:
+        if kind == "synchead":
+            n, of = len(self._sync_shown), len(self._sync.rows)
+            line = f"{n:,}" if n == of else syncrows.left_text(n, of)
+            return {**BLANK, "type": "head", "title": LABELS[SYNC], "line": line, "icon": SYNC,
+                    "tone": SYNC}  # fmt: skip
+        if kind == "syncmore":
+            return {**BLANK, "type": "more", "title": more_text(value), "about": SYNC}
+        r = self._sync_shown[i]
+        pills = [{"name": name, "color": color} for name, color in r.pills]
+        return {**BLANK, "type": SYNC, "title": r.title, "artist": r.artist, "about": r.id,
+                "problem": r.problem, "pills": pills, "line": r.text}  # fmt: skip
 
     def _entry_of(self, h: Heading, song: int) -> Entry | None:
         """The entry of a kind's heading (headings.SINGLES) about `song`, its own."""
@@ -1002,9 +1227,15 @@ class AttentionModel(QAbstractListModel):
     @Slot(int, bool, bool)
     def click(self, row: int, ctrl: bool, shift: bool) -> None:
         """A click on a song's row: it alone selected; with Ctrl (Cmd) it added or taken away,
-        wherever it is listed; with Shift the rows from the anchor to it."""
+        wherever it is listed; with Shift the rows from the anchor to it. On a row of the Sync
+        group's grid, that row alone."""
+        listing = self.sync_at(row)
+        if listing is not None:
+            self._select_sync(listing.id)
+            return
         at = self._key_at(row)
         if at >= 0 and self._selection.click(self._keys, at, ctrl, shift):
+            self._sync_at = ""
             self._selection_changed()
 
     @Slot(int)
@@ -1019,7 +1250,14 @@ class AttentionModel(QAbstractListModel):
         the rest of a long one's too; Esc clears. The row to bring into view, -1 for none, or
         NOT_MINE."""
         name, shift = key_name(key, modifiers)
+        if name == "clear" and self._sync_at:
+            self._select_sync("")
+            return -1
+        to = self._press_sync(name, page)
+        if to is not None:
+            return to
         if name == "all":
+            self._sync_at = ""
             self._selection.select_all(self._all_keys)
             self._selection_changed()
             return -1
@@ -1152,6 +1390,9 @@ class AttentionModel(QAbstractListModel):
             return None
         n = index.row()
         if ROLES[i] in ("selected", "current"):
+            listing = self.sync_at(n)
+            if listing is not None:
+                return listing.id == self._sync_at
             song = self.song_at(n)
             if song is None:
                 return False
@@ -1165,10 +1406,14 @@ class AttentionModel(QAbstractListModel):
         return bar_actions(self.facts(self.selected_songs()))
 
     count = QtProperty(int, lambda self: len(self._rows), notify=countChanged)
-    chips = QtProperty(list, lambda self: chips_of(self.chip_counts(), self._chip),
-                       notify=chipsChanged)  # fmt: skip
+    chips = QtProperty(list, lambda self: chips_of(
+        self.chip_counts(), self._chip, self._paired or bool(self._sync.rows), self._kind
+    ), notify=chipsChanged)  # fmt: skip
+    syncKinds = QtProperty(list, lambda self: list(syncrows.KINDS), constant=True)
+    syncMenu = QtProperty(dict, lambda self: syncrows.menu_of(self._sync_n, self._kind),
+                          notify=chipsChanged)  # fmt: skip
     chip = QtProperty(str, lambda self: self._chip, notify=chipsChanged)
-    coveredText = QtProperty(str, lambda self: covered_text(self.covered()), notify=chipsChanged)
+    coveredText = QtProperty(str, covered_line, notify=chipsChanged)
     loading = QtProperty(bool, lambda self: self._pending or not self._found_once,
                          notify=countChanged)  # fmt: skip
     emptyText = QtProperty(str, empty_text, notify=countChanged)

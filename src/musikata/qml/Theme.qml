@@ -57,11 +57,11 @@ QtObject {
     readonly property color warnSoft: dark ? "#3a2e12" : "#fdf3dc"    // behind what is amber: R2.10.1's question
     readonly property color star: dark ? "#fbbf24" : "#d97706"
     readonly property color progress: look.progress
-    // each computer's color in Sync's listings (R20.12, A8.19), taken in turn, kept apart from each
-    // other and from both themes' surfaces
-    // each computer's color in Sync's listings (R20.12, A8.19), musikata.sync.COLORS' order: the
-    // first six the members' defaults in turn, the last two the picker's more (S06)
+    // each computer's color in Sync's listings (R20.12, A8.19), kept apart from each other and from
+    // both themes' surfaces, in musikata.sync.COLORS' order: the first six the members' defaults in
+    // turn, the last two the picker's more (S06); and the same as words, darker in the light theme
     readonly property var computers: ["#2dd4bf", "#60a5fa", "#f59e0b", "#c084fc", "#f472b6", "#a3e635", "#e5e7eb", "#d4a373"]
+    readonly property var computerInks: dark ? computers : ["#0f766e", "#1d4ed8", "#92400e", "#7e22ce", "#be185d", "#3f6212", "#4b5563", "#7c4a1e"]
     readonly property color knob: dark ? "#eceef4" : "#ffffff"   // a switch's knob (S01)
     // near white on the accent (R18.4's exception: the knob of a switch that is on, the number of the
     // equalizer's chosen band), but the buttons' dark words' color where the palette has them, as its
