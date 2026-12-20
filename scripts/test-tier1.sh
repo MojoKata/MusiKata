@@ -41,6 +41,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 "$HERE/coworker/bin/deps" register "$HERE"   # the coworker protocol (the coworker/ submodule): remembers MusiKata, mentions what the host lacks
 . "$HERE/scripts/lib-tier1.sh"
 tier1_setup "$HERE"
+tier1_git "$HERE"   # GITDIR, so the tests that ask git are answered in a worktree too
 CPY="/src${PYT#"$HERE"}"
 FAKETIME=
 if [ -n "${MUSIKATA_CLOCK:-}" ]; then
@@ -68,7 +69,7 @@ mkdir -p "$OUT"
 exec docker run --rm --cpus="${MUSIKATA_CPUS:-0}" --tmpfs /tmp:exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 \
     -e MUSIKATA_SKIPS="${MUSIKATA_SKIPS-tier1}" -e FAKETIME -e MUSIKATA_TZ -e MUSIKATA_COVERAGE -e MUSIKATA_WORKERS \
     -e MUSIKATA_SPEED -e HYPOTHESIS_PROFILE \
-    -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$OUT:/out" "$IMG" sh -c \
+    -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$GITDIR:$GITDIR:ro" -v "$OUT:/out" "$IMG" sh -c \
     'id -un >/dev/null 2>&1 || echo "tier1:x:$(id -u):$(id -g):tier 1:$HOME:/bin/sh" >> /etc/passwd
     export XDG_RUNTIME_DIR="$(mktemp -d)" && pulseaudio --daemonize=yes -n --exit-idle-time=-1 --use-pid-file=no --log-level=error \
         --load=module-native-protocol-unix --load="module-null-sink sink_name=musikata_null norewinds=1" || exit 1

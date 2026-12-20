@@ -3,6 +3,9 @@
 # (packaging/versions.env), made once. Sets IMG, SITE (PySide6 and the rest, for PYTHONPATH) and PYT (the Python, a path under
 # HERE).
 #
+# tier1_git HERE -- sets GITDIR: the folder a container mounts at its own path, read-only, for git
+# to answer in the checkout it reads at /src, a clone or a worktree.
+#
 # MUSIKATA_IMAGE_CACHE=DIR (unset by default) keeps the image as DIR/<tag>.tar: loaded from there
 # when the image isn't here, saved there when it was built (tier1_image). CI caches DIR for the
 # tier1 and tour jobs (docs/process/ci.md, "Time budget"): a runner loads the image in a few
@@ -41,6 +44,19 @@ tier1_image() {
         fi
     fi
     return 0
+}
+
+# A worktree's .git is a file naming a folder of the repository's own .git, by its path on this
+# machine: the container reads that repository's at the same path, so the tests that ask git (which
+# files it tracks) find it as in a clone. A clone's own .git is in the checkout: mounted again, it
+# changes nothing. A checkout with no .git (a source archive) gives the checkout itself.
+tier1_git() {
+    GITDIR="$1/.git"
+    if [ -f "$GITDIR" ]; then
+        GITDIR=$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd)
+    elif [ ! -e "$GITDIR" ]; then
+        GITDIR=$1
+    fi
 }
 
 tier1_setup() {

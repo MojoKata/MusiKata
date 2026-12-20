@@ -28,10 +28,7 @@ fi
 WORK=${MUSIKATA_MUTATE_WORK:-$HERE/build/mutate}
 MEM=${MUSIKATA_MUTATE_MEMORY:-6g}
 mkdir -p "$WORK"
-# A worktree's .git names the repository's own, which the container reads at the same path, so the
-# tests that ask git read the checkout as in a clone.
-GITDIR=$HERE/.git
-[ ! -f "$GITDIR" ] || GITDIR=$(cd "$HERE" && cd "$(git rev-parse --git-common-dir)" && pwd)
+tier1_git "$HERE"   # GITDIR, so the tests that ask git are answered in a worktree too
 exec docker run --rm --init --user "$(id -u):$(id -g)" --memory="$MEM" --memory-swap="$MEM" \
     -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 -e MUSIKATA_MUTATE_WORK=/work \
     -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$MUT:/mutmut:ro" -v "$WORK:/work" -v "$GITDIR:$GITDIR:ro" "$IMG" sh -c \

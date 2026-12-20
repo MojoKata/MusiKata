@@ -1,10 +1,13 @@
-"""Tier 1's image kept between runs (scripts/lib-tier1.sh's tier1_image; docs/process/ci.md, "Time
-budget"): with MUSIKATA_IMAGE_CACHE set, an image that isn't here is loaded from the cache's
-<tag>.tar, and one built is saved there; without it, it is built as it always was.
+"""Tier 1's container (scripts/lib-tier1.sh). Its image kept between runs (tier1_image;
+docs/process/ci.md, "Time budget"): with MUSIKATA_IMAGE_CACHE set, an image that isn't here is
+loaded from the cache's <tag>.tar, and one built is saved there; without it, it is built as it
+always was. And the repository's .git it is given (tier1_git), in a clone and in a worktree.
 
 Why: every CI runner built the image with apt-get, about 40 s of a pull request's critical path
 twice over (tier1 and the tour); a load from CI's cache takes a few. A cache that is broken or
-missing must never fail a run, only cost it the build."""
+missing must never fail a run, only cost it the build. And a worktree's .git names the main
+repository's, which the container didn't have: the three tests that ask git which files it tracks
+failed in every run from one."""
 
 import os
 import shutil
@@ -96,3 +99,42 @@ def test_a_save_that_fails_is_said_and_the_run_goes_on(docker):
     code, calls, err = image(docker, docker / "cache", BAD_SAVE="1")
     assert code == 0 and calls[-1] == "save -o" and "couldn't save" in err
     assert os.listdir(docker / "cache") == []  # no half-written file left to load next time
+
+
+# ---------- the repository's .git
+
+
+def gitdir(checkout):
+    """tier1_git's GITDIR for `checkout`."""
+    said = '. "$0" && tier1_git "$1" && printf %s "$GITDIR"'
+    run = subprocess.run(["sh", "-c", said, LIB, checkout], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    return run.stdout
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="no git")
+def test_a_worktree_is_given_the_main_repositorys_git_and_a_clone_its_own(tmp_path):
+    main, tree = tmp_path / "main", tmp_path / "another place" / "tree"
+
+    def git(*args):
+        who = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", str(main), *who, *args], check=True, capture_output=True)
+
+    main.mkdir()
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "one")
+    git("worktree", "add", "-q", str(tree))
+    own = os.path.realpath(main / ".git")
+    assert os.path.isfile(tree / ".git") and os.path.realpath(gitdir(str(tree))) == own
+    assert gitdir(str(main)) == f"{main}/.git"
+
+
+def test_a_checkout_with_no_git_at_all_is_given_nothing_more(tmp_path):
+    assert gitdir(str(tmp_path)) == str(tmp_path)  # itself: a folder there is to mount
+
+
+@pytest.mark.parametrize("script", ["test-tier1.sh", "test-tour.sh", "test-mutate.sh"])
+def test_each_container_that_runs_the_checkout_is_given_its_git_read_only(script):
+    with open(os.path.join(ROOT, "scripts", script), encoding="utf-8") as f:
+        text = f.read()
+    assert 'tier1_git "$HERE"' in text and '-v "$GITDIR:$GITDIR:ro"' in text
