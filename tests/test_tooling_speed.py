@@ -198,3 +198,35 @@ def test_the_real_disk_run_turns_off_the_qt_and_xdist_plugins_by_their_own_names
     names = {e.name for e in entry_points(group="pytest11")}
     plugins = [p for p in off if p != "cacheprovider"]
     assert sorted(plugins) == ["pytest-qt", "xdist"] and set(plugins) <= names
+
+
+def test_the_real_disk_tests_import_only_what_their_run_installs():
+    """CI's macOS run has pytest, Hypothesis and the app's own packages (scripts/test-realdisk.sh):
+    a module one of its files imports as it loads, or a helper of theirs does, that is none of
+    these fails the whole run there, and nowhere else."""
+    import ast
+
+    held = {"pytest", "hypothesis", "musikata", "musikata_core", "PySide6", "mutagen", "numpy",
+            "av", "nacl", "zeroconf", "truststore"}  # fmt: skip
+    tests = os.path.join(ROOT, "tests")
+    with open(os.path.join(ROOT, "scripts", "test-realdisk.sh"), encoding="utf-8") as f:
+        todo = re.findall(r"tests/(test_\w+)\.py", f.read())
+    assert len(todo) >= 4
+    seen: set[str] = set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        with open(os.path.join(tests, f"{name}.py"), encoding="utf-8") as f:
+            body = ast.parse(f.read()).body
+        for node in body:
+            found = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+                [node.module or ""] if isinstance(node, ast.ImportFrom) else [])  # fmt: skip
+            for module in (m.split(".")[0] for m in found):
+                if os.path.exists(os.path.join(ROOT, "scripts", f"{module}.py")):
+                    continue  # the standard library's alone (pyproject.toml)
+                if os.path.exists(os.path.join(tests, f"{module}.py")):
+                    todo.append(module)
+                else:
+                    assert module in held or module in sys.stdlib_module_names, (name, module)
