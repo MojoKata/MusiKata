@@ -1081,7 +1081,8 @@ def test_a_copy_of_the_folder_elsewhere_here_isnt_paired(make, tmp_path):
     studio, laptop = two_paired(make, tmp_path)
     original = laptop._root
     copy_root = tmp_path / "Laptop" / "copy"
-    shutil.copytree(original.root, copy_root)
+    # sync's probe comes and goes while it is copied
+    shutil.copytree(original.root, copy_root, ignore=shutil.ignore_patterns("probe"))
     laptop.close()
     # A2.9: a second copy keeps its id and gets an index of its own
     second = Folder(str(copy_root), str(tmp_path / "Laptop" / "roots"), index="its-own-index")
