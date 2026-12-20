@@ -85,6 +85,7 @@ from musikata_core.sync import (
     firewall,
     keys,
     lan,
+    listings,
     merge,
     names,
     net,
@@ -163,6 +164,7 @@ class State:
     took_from: str = ""  # the sharer whose claim was taken, as it said it syncs this no longer
     copies: tuple[tuple[str, str], ...] = ()  # each member's state (`replica.copy_state`)
     doing: str = ""  # the folder's state (`replica.folder_state`), "" until it syncs
+    left: tuple[listings.Listing, ...] = ()  # out of the cluster, what still waits for a choice
 
 
 @dataclass(frozen=True)
@@ -636,6 +638,7 @@ class Engine:
         self._index = index  # the app's index of the root: sync's scan keeps its reads there
         self._held = held  # the songs R2.10.1's question holds (the app's): logged as nothing
         self.replica: replica.Replica | None = None
+        self._left: tuple[listings.Listing, ...] = ()  # (`_leave_folder`)
         self._rlock: threading.RLock = journal.lock if journal is not None else threading.RLock()
         self._worker: ThreadPoolExecutor | None = None
         self._job = ""  # the folder's job under way: "probe", "scan", "batch"
@@ -779,6 +782,8 @@ class Engine:
         self._key = found.key
         if self._root is not None:
             self._load_cluster()
+            if self._out():
+                self._leave_folder()
         try:
             server = net.server_context(self.folder, found.key)
         except (OSError, ValueError) as e:  # ssl.SSLError is an OSError
@@ -1251,7 +1256,9 @@ class Engine:
         if not self._spreading and self._loop is not None:
             self._spreading = True
             self._loop.call_soon(self._spread)
-        if self.net is not None:
+        if self._out():
+            self._leave_folder()
+        elif self.net is not None:
             self._open_folder()
         self._changed()
 
@@ -1802,6 +1809,41 @@ class Engine:
         self._kept_listings = r.kept
         self._listings_file = store.load_listings(root.root)
 
+    def _leave_folder(self) -> None:
+        """This copy out of its cluster (R20.12): its side of the folder closed, so that nothing
+        more is logged, scanned for sync or applied, and the listings still waiting for a choice
+        kept and shown (`State.left`), as listings.json has them after a restart."""
+        root = self._root
+        if not isinstance(root, RootFolder):
+            return
+        if self.replica is not None:
+            self._keep_listings()
+            self._close_folder()
+            self.replica, self._worker, self._folder_timer = None, None, None
+            self._claimed_by, self._claim_away = "", False
+            self._listings_file = None
+        if self._listings_file is None:
+            self._listings_file = store.load_listings(root.root)
+            self._left = self._listings_file.kept.listings
+
+    def settle_left(self, listing: str) -> None:
+        """A choice made once out of the cluster, which changed this folder alone (R20.12): its
+        listing taken off listings.json. Any thread."""
+
+        def go() -> None:
+            root, found = self._root, self._listings_file
+            if not self._out() or found is None or not isinstance(root, RootFolder):
+                return
+            left = tuple(x for x in self._left if x.id != listing)
+            why = store.save_listings(root.root, found, list(left))
+            if why:
+                log.warning("sync: %s", why)
+                return
+            self._left, self._listings_file = left, store.load_listings(root.root)
+            self._changed()
+
+        self._later(go)
+
     def _close_folder(self) -> None:
         r = self.replica
         if r is not None:
@@ -2264,6 +2306,7 @@ class Engine:
             self._claim_away,
             self._took_from,
             *states_of(folder_shown, snapshot, self._claimed_by, self.config.paused),
+            self._left if self._out() else (),
         )
         with self._lock:
             self._state = state

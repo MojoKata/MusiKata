@@ -33,7 +33,7 @@ from test_sync_engine import (  # noqa: F401 (fixtures)
 from waits import WAIT_S
 
 from musikata_core import db, scanner, settings
-from musikata_core.sync import apply, claim, folder, merge, record, store
+from musikata_core.sync import apply, claim, folder, listings, merge, record, store
 from musikata_core.sync import journal as journals
 from musikata_core.sync import log as logs
 from musikata_core.sync.engine import CLOSE
@@ -779,3 +779,38 @@ def test_a_rewrite_in_the_disks_tick_or_by_musikata_is_read_again(tmp_path):
     assert read("a.flac").fields["title"] == "Later"  # what L2 is about
     read.wrote(["a.flac"])  # MusiKata's own write: let go of
     assert read("a.flac").fields["title"] == "Third"
+
+
+@slow
+def test_a_copy_that_leaves_keeps_its_listings_until_settled_after_a_restart_too(make, tmp_path):  # noqa: F811
+    """R20.12: what waited for a choice is shown still, its folder's side of sync closed (nothing
+    logged), from listings.json after a restart, and taken off as it is settled. Why: a restart
+    dropped them unseen, and the value not chosen with them."""
+    _, laptop = paired_with_songs(make, tmp_path)
+    folder = laptop._root
+    assert advancing(laptop, lambda: len(songs_of(folder.root)) == len(SONGS))
+    song = ((SONGS[0], "h" * 64),)
+
+    def year(lid):
+        made = tuple(
+            listings.Row(v, (IDS[w],), ((IDS[w], 9),), 0, song, v == 1)
+            for v, w in ((1, "Studio"), (2, "Laptop"))
+        )
+        return listings.Listing(lid * 64, "year", made, song)
+
+    kept = (year("a"), year("b"))
+    laptop.call(lambda: setattr(laptop.replica, "kept", kept))
+    assert laptop.journal is None or laptop.journal.logging
+    laptop.unpair_self()
+    assert wait_until(lambda: laptop.state().left == kept)
+    assert laptop.state().folder is None and laptop.replica is None
+    laptop.settle_left("a" * 64)
+    assert wait_until(lambda: laptop.state().left == kept[1:])
+    laptop.close()
+    again = engine(make, "Laptop", folder, trash=trasher(tmp_path, "Laptop"))
+    assert wait_until(lambda: again.state().left == kept[1:])
+    again.settle_left("b" * 64)
+    assert wait_until(lambda: again.state().left == ())
+    assert store.load_listings(folder.root).kept.listings == ()
+    again.settle_left("b" * 64)  # already off it
+    assert again.state().notice is not None

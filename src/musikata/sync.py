@@ -1001,6 +1001,8 @@ class EngineLike(Protocol):
 
     def retry(self, paths: Iterable[str] = ()) -> None: ...
 
+    def settle_left(self, listing: str) -> None: ...
+
     def holds(self, songs: Iterable[tuple[str, str | None]]) -> list[Row]: ...
 
     def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]: ...
@@ -1462,7 +1464,18 @@ class Sync(QObject):
         who = who_of(state)
         this = next((i for i, w in who.items() if w.this), "")
         found = syncrows.listed(state.folder if state is not None else None, this)
+        if state is not None and state.left:
+            found = list(state.left)
         return found, who, standing is not None and standing.paired
+
+    def left(self) -> bool:
+        """Whether this computer left sync with problems still to settle (R20.12): a choice then
+        changes this folder alone, and is taken off the list by `settle_left`."""
+        return self._state is not None and bool(self._state.left)
+
+    def settle_left(self, listing: str) -> None:
+        if self._engine is not None:
+            self._engine.settle_left(listing)
 
     def member_names(self) -> dict[str, str]:
         """The cluster's computers' display names by id (Change history names them, A8.19)."""

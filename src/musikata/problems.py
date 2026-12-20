@@ -49,6 +49,7 @@ from musikata_core.attention import Entry
 from musikata_core.online import identify as online_identify
 from musikata_core.problems import Hit, Spread, Survey
 
+from . import syncrows
 from .folders import FolderModel
 from .history import LABELS
 from .models import SongsModel, cover_url, plural, time_text
@@ -125,14 +126,18 @@ DOT_WORDS = {
     attention.ENCODING: "in the wrong encoding",
     attention.UNNAMED: "whose tags and path say nothing",
     attention.MISNAMED: "with the wrong extension",
+    "sync": "to settle in Sync",
 }
+
+
+SYNC = "sync"  # a sync problem's kind, beside the survey's (R20.23)
 
 
 def dot_tip(counts: Mapping[str, int]) -> str:
     """A folder's dot's tooltip (L33): the songs beneath it of each kind, counted: 3 songs with
     copies · 2 whose tags differ from the path · 1 file couldn't be read; "" for none."""
     parts: list[str] = []
-    for kind in problems.PROBLEMS:
+    for kind in (*problems.PROBLEMS[:-1], SYNC, problems.PROBLEMS[-1]):
         n = counts.get(kind, 0)
         if not n:
             continue
@@ -166,7 +171,29 @@ class Marks:
         self._folders: dict[str, Any] = {}
         self._albums: dict[int, Any] = {}
         self._album_fields: dict[int, tuple[str, ...]] = {}
+        self._sync: dict[int, list[syncrows.Row]] = {}  # each song's sync problems (R20.23)
+        self._sync_folders: dict[str, int] = {}  # and how many songs with one, by folder, album
+        self._sync_albums: dict[int, int] = {}
         self.revision = 0
+
+    def take_sync(self, page: syncrows.Page) -> None:
+        """Sync's problems as the grid has them now."""
+        self._sync, self._sync_folders, self._sync_albums = page.about(), {}, {}
+        for song in self._sync:
+            path, album = page.places.get(song, ("", None))
+            if album is not None:
+                self._sync_albums[album] = self._sync_albums.get(album, 0) + 1
+            folder = path.rpartition("/")[0]
+            while True:
+                self._sync_folders[folder] = self._sync_folders.get(folder, 0) + 1
+                if not folder:
+                    break
+                folder = folder.rpartition("/")[0]
+        self.revision += 1
+
+    def sync_of(self, song: int | None) -> list[syncrows.Row]:
+        """The song's sync problems: their cards (R2.8.1)."""
+        return self._sync.get(song, []) if song is not None else []
 
     def take(self, survey: Survey) -> None:
         """A new survey: from now on the marks are its."""
@@ -181,14 +208,19 @@ class Marks:
         self.revision += 1
 
     def mark(self, song: int | None) -> str:
-        return self.survey.mark(song) if song is not None else ""
+        if song is None:
+            return ""
+        return self.survey.mark(song) or (problems.WARN if song in self._sync else "")
 
     def tip(self, song: int | None) -> str:
         """A song's mark's tooltip; a file that couldn't be read whose problem was ignored, what
         its dimmed row says under the pointer (IGNORED_TIP)."""
         if self.dimmed(song):
             return IGNORED_TIP
-        return mark_tip(self.survey, song) if song is not None else ""
+        if song is None:
+            return ""
+        parts = [mark_tip(self.survey, song), *(sync_words(r) for r in self.sync_of(song))]
+        return capital(" · ".join(p for p in parts if p))
 
     def dimmed(self, song: int | None) -> bool:
         return song is not None and song in self.survey.ignored
@@ -196,20 +228,52 @@ class Marks:
     def has(self, song: int | None) -> bool:
         """Whether the Problems panel has something to show of the song (the right-click menu's
         Problems): a problem, a suggestion, or a group problem it is on the most used value of."""
-        return song is not None and bool(self.survey.shown(song))
+        return song is not None and (bool(self.survey.shown(song)) or song in self._sync)
+
+    def _folder(self, folder: str) -> dict[str, int]:
+        return {**self._folders.get(folder, {}), SYNC: self._sync_folders.get(folder, 0)}
+
+    def _album(self, album: int) -> dict[str, int]:
+        return {**self._albums.get(album, {}), SYNC: self._sync_albums.get(album, 0)}
 
     def dot(self, folder: str) -> str:
-        return problems.folder_mark(self._folders.get(folder, {}))
+        return folder_dot(self._folder(folder))
 
     def dot_tip(self, folder: str) -> str:
-        return dot_tip(self._folders.get(folder, {}))
+        return dot_tip(self._folder(folder))
 
     def album_dot(self, album: int) -> str:
         """An album tile's dot (R2.8.2): its songs' problems rolled up, as a folder's are."""
-        return problems.folder_mark(self._albums.get(album, {}))
+        return folder_dot(self._album(album))
 
     def album_tip(self, album: int) -> str:
-        return album_tip(self._albums.get(album, {}), self._album_fields.get(album, ()))
+        return album_tip(self._album(album), self._album_fields.get(album, ()))
+
+
+def folder_dot(counts: Mapping[str, int]) -> str:
+    """A dot for the problems beneath it: red for a file that couldn't be read, amber for any
+    other, a sync problem among them."""
+    return problems.folder_mark(counts) or (problems.WARN if counts.get(SYNC) else "")
+
+
+def sync_words(r: syncrows.Row) -> str:
+    """A sync problem in a mark's tooltip: year changed on two computers; one over many songs as
+    it is, a computer's name first: Laptop removed 1,204 songs."""
+    return r.problem if r.whole else r.problem[:1].lower() + r.problem[1:]
+
+
+def sync_card(r: syncrows.Row, i: int) -> dict[str, Any]:
+    """A sync problem's card (R2.8.1): its words, and Settle…, which opens its panel; no Ignore,
+    as the grid's rows have none."""
+    many = r.whole and len(r.words) > 1
+    return {
+        "index": i, "entry": -1, "listing": r.id, "kind": SYNC, "level": problems.PROBLEM,
+        "tone": "warn", "icon": "attention",
+        "heading": f"{r.problem}, this one among them" if many else r.problem, "line": "",
+        "error": "", "rows": [], "ignorable": False, "ignoreTip": "", "ignoreIcon": IGNORE_ICON,
+        "actions": [_action("settle", "Settle…", "Choose what stands on every computer", False,
+                            icon="sync")],
+    }  # fmt: skip
 
 
 # ---------- the panel's cards (R2.8.1, L29, L31, L34) ----------
@@ -591,6 +655,7 @@ class ProblemsPanel(QObject):
     folder); `removing` Move to trash (R2.11); `player` what ▶ plays a copy with."""
 
     changed = Signal()
+    settle = Signal(str)  # a sync problem's Settle…: its panel in this one's place (R20.23)
 
     def __init__(
         self,
@@ -726,7 +791,11 @@ class ProblemsPanel(QObject):
         head, diff = self._read_song(self._song)
         self._head = head
         raw = head.get("raw", "")
-        self._cards = cards_of(marks.survey, self._song, diff, raw) if head and self._song else []
+        cards = cards_of(marks.survey, self._song, diff, raw) if head and self._song else []
+        if head:
+            # first: a group's card may be about other songs' spellings, these are this song's own
+            cards = [*(sync_card(r, 0) for r in marks.sync_of(self._song)), *cards]
+        self._cards = [{**c, "index": i} for i, c in enumerate(cards)]
         self.changed.emit()
 
     def _read_song(self, song: int | None) -> tuple[dict[str, str], object]:
@@ -756,7 +825,7 @@ class ProblemsPanel(QObject):
 
     def entry_of(self, index: int) -> Entry | None:
         card = self.card(index)
-        if card is None:
+        if card is None or card["entry"] < 0:
             return None
         marks: Marks = self._library.marks  # type: ignore[attr-defined]
         entries = marks.survey.entries
@@ -768,7 +837,11 @@ class ProblemsPanel(QObject):
     def act(self, index: int, action: str) -> None:
         """A card's button: a fix opens its dialog (Needs attention's, attention.act_on), Ignore
         dismisses the entry for every song of it, Show in folder and Move to trash a file that
-        couldn't be read."""
+        couldn't be read; Settle…, its sync problem's panel."""
+        card = self.card(index)
+        if card is not None and action == "settle":
+            self.settle.emit(card["listing"])
+            return
         e = self.entry_of(index)
         if e is None or self._needs is None:
             return

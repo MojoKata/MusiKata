@@ -69,11 +69,12 @@ class Who:
 
 @dataclass(frozen=True)
 class Song:
-    """What a row reads of a song: its id in the index, title and artist."""
+    """What a row reads of a song: its id in the index, title and artist, and its album's id."""
 
     id: int
     title: str
     artist: str
+    album: int | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,12 @@ class Row:
     words: tuple[str, ...] = ()
 
     @property
+    def whole(self) -> bool:
+        """Whether its words alone say it, with no song before them: Laptop removed 1,204
+        songs."""
+        return not self.title
+
+    @property
     def text(self) -> str:
         """The whole row in words: what a screen reader says."""
         name = " · ".join(t for t in (self.title, self.artist) if t)
@@ -101,10 +108,20 @@ class Row:
 
 @dataclass(frozen=True)
 class Page:
-    """Every row, in order, and the songs they are about."""
+    """Every row, in order, the songs they are about, and where each is: its path and its
+    album's id (the marks', R2.8.2)."""
 
     rows: tuple[Row, ...] = ()
     songs: frozenset[int] = field(default_factory=frozenset)
+    places: Mapping[int, tuple[str, int | None]] = field(default_factory=dict)
+
+    def about(self) -> dict[int, list[Row]]:
+        """Each song's rows."""
+        out: dict[int, list[Row]] = {}
+        for r in self.rows:
+            for song in r.songs:
+                out.setdefault(song, []).append(r)
+        return out
 
 
 def listed(folder: replica.Shown | None, this: str = "") -> list[Listing]:
@@ -257,10 +274,10 @@ def songs_at(c: sqlite3.Connection, paths: Iterable[str]) -> dict[str, Song]:
     for at in range(0, len(wanted), CHUNK):
         part = wanted[at : at + CHUNK]
         marks = ",".join("?" * len(part))
-        for path, i, title, artist in c.execute(
-            f"SELECT path, id, title, artist FROM song WHERE path IN ({marks})", part
+        for path, i, title, artist, album in c.execute(
+            f"SELECT path, id, title, artist, album_id FROM song WHERE path IN ({marks})", part
         ):
-            out[path] = Song(i, title or _file_name(path), artist or "")
+            out[path] = Song(i, title or _file_name(path), artist or "", album)
     return out
 
 
@@ -268,7 +285,8 @@ def page(c: sqlite3.Connection, found: Collection[Listing], who: Mapping[str, Wh
     """Every listing as its row, the latest change first."""
     songs = songs_at(c, (p for x in found for p, _ in x.songs))
     rows = sorted((row_of(x, songs, who) for x in found), key=lambda r: (-r.time, r.id))
-    return Page(tuple(rows), frozenset(i for r in rows for i in r.songs))
+    places = {s.id: (path, s.album) for path, s in songs.items()}
+    return Page(tuple(rows), frozenset(i for r in rows for i in r.songs), places)
 
 
 def counts(rows: Iterable[Row]) -> dict[str, int]:

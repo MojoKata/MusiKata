@@ -665,6 +665,17 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "problems": True,
         },
     ),  # fmt: skip
+    (  # L35's Settle… card: a song a computer disagrees on, marked, in Folders (R20.23)
+        "L35-problems-cards-sync",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift/2019 - Glass Harbor",
+            "mode": "small",
+            "select": ["Lumen Drift/2019 - Glass Harbor/05 - Undertow.flac"],
+            "problems": True,
+            "sync": "L40",
+        },
+    ),
     ("L15-find-covers-online", {"view": "attention", "attention": "suggestions", "findCovers": 3}),
     ("T08-identify-by-sound", {"view": "attention", "attention": "unnamed", "identify": True}),
     ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),

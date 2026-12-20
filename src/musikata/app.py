@@ -860,6 +860,7 @@ def load(
         others=(edit, problems_panel), library=library, saved=library.saved, moved=library.rescan,
         available=lambda: bool(library.property("available")), parent=engine,
     )  # fmt: skip
+    problems_panel.settle.connect(sync_panel.settle)
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom, playing_covers,
                            sync)  # fmt: skip

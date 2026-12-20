@@ -218,7 +218,8 @@ def desk(lib, qapp, tmp_path):  # noqa: F811
     model = AttentionModel(lib.index.read)
     model.refresh()
     d = types.SimpleNamespace(lib=lib, model=model, words=[], went=[], retried=[], wrote=[],
-                              moves=[], other=Other(), renamed=({}, {}), on=True)  # fmt: skip
+                              moves=[], other=Other(), renamed=({}, {}), on=True,
+                              out=False, settled=[])  # fmt: skip
 
     def trash(full):
         to = str(tmp_path / f"{len(d.went)}.gone")
@@ -238,7 +239,8 @@ def desk(lib, qapp, tmp_path):  # noqa: F811
         after_save=lambda out, text="": d.words.append(out.refused or text),
     )  # fmt: skip
     d.sync = types.SimpleNamespace(holds=holds, renames=lambda paths: d.renamed,
-                                   retry=lambda paths: d.retried.extend(paths))  # fmt: skip
+                                   retry=lambda paths: d.retried.extend(paths),
+                                   left=lambda: d.out, settle_left=d.settled.append)  # fmt: skip
     d.panel = syncpanel.SyncPanel(
         lib.root, model, lib.index.read, d.sync, d.changes, save_tags, trash, others=[d.other],
         saved=d.wrote.extend, moved=lambda: d.moves.append(1),
@@ -418,7 +420,97 @@ def test_a_problem_settled_here_shows_again_if_it_is_still_listed_later(desk, mo
     assert chip_label(desk) == "Sync (1)"
 
 
+def test_settle_on_a_card_shows_that_problem_then_the_songs_next_and_closes(desk, qtbot):
+    """R2.8.1: in whichever view is open, the grid's selection aside."""
+    a = of(desk, "year", (1, [DESKTOP]), (2003, [LAPTOP]), lid="a")
+    b = of(desk, "album", ("A", [DESKTOP]), ("B", [LAPTOP]), lid="b", at=800)
+    c = of(desk, "year", (1, [DESKTOP]), (2, [LAPTOP]), lid="c", at=700,
+           songs=((MP3, desk.lib.look(MP3).hash),))  # fmt: skip
+    desk.model.set_sync([a, b, c], WHO, True)
+    p = desk.panel
+    p.settle("a")
+    assert p.property("opened") and desk.model.sync_selected() == ""
+    applied(desk, qtbot)
+    assert p.property("heading") == "Album changed on two computers"
+    applied(desk, qtbot)  # the last of this song's, though another song has one
+    assert not p.property("opened") and chip_label(desk) == "Sync (1)"
+    p.settle("c")
+    desk.model.set_sync([], WHO, True)  # settled on another computer meanwhile
+    assert not p.property("opened")
+
+
+def test_out_of_sync_a_choice_changes_this_folder_alone_and_is_taken_off_the_list(desk, qtbot):
+    """R20.12: the listings outlast leaving."""
+    desk.out, desk.on = True, False
+    desk.lib.journal.detach()
+    show(desk, of(desk, "year", (2021, [DESKTOP]), (2003, [LAPTOP])))
+    assert applied(desk, qtbot, 0) == []  # nothing logged
+    assert year_of(desk) == 2003 and desk.settled == ["one"]
+
+
+# ---------- the marks and the cards (R2.8.1, R2.8.2) ----------
+
+
+def test_a_song_with_a_sync_problem_is_marked_with_its_folders_and_album_and_has_its_card():
+    from musikata import problems, syncrows
+
+    row = lambda i, text, title="T", songs=(7,), words=("T",): syncrows.Row(  # noqa: E731
+        i, "changed", title, "", text, songs=songs, words=words)  # fmt: skip
+    page = syncrows.Page(
+        (row("a", "Year changed on two computers"),
+         row("b", "Laptop removed 2 songs", "", (7, 8), ("T", "U"))),
+        frozenset({7, 8}), {7: ("LD/TT/1.flac", 3), 8: ("LD/2.flac", None)},
+    )  # fmt: skip
+    marks = problems.Marks()
+    marks.take_sync(page)
+    assert marks.mark(7) == marks.mark(8) == "warn" and marks.mark(9) == marks.mark(None) == ""
+    assert marks.tip(7) == "Year changed on two computers · Laptop removed 2 songs"
+    assert marks.has(7) and not marks.has(9) and marks.revision == 1
+    assert [marks.dot(f) for f in ("", "LD", "LD/TT", "MO")] == ["warn", "warn", "warn", ""]
+    assert marks.dot_tip("LD") == "2 songs to settle in Sync"
+    assert marks.dot_tip("LD/TT") == "1 song to settle in Sync" == marks.album_tip(3)
+    assert marks.album_dot(3) == "warn" and marks.album_dot(4) == ""
+    cards = [problems.sync_card(r, i) for i, r in enumerate(marks.sync_of(7))]
+    assert [c["heading"] for c in cards] == [
+        "Year changed on two computers", "Laptop removed 2 songs, this one among them"]  # fmt: skip
+    assert all(not c["ignorable"] and [a["name"] for a in c["actions"]] == ["settle"]
+               for c in cards)  # fmt: skip
+    marks.take_sync(syncrows.Page())
+    assert marks.mark(7) == ""
+
+
 # ---------- in the window ----------
+
+
+@pytest.mark.slow
+def test_a_songs_mark_opens_its_card_whose_settle_opens_the_sync_panel(shell, qtbot, qtlog):  # noqa: F811
+    from musikata import problems
+
+    lib_, panel_ = shell.library, shell.sync_panel
+    path = LD
+    lib_.property("attention").set_sync(
+        [listing("year", (1, [DESKTOP]), (2, [LAPTOP]), songs=((path, None),), lid="y")], WHO, True
+    )
+    lib_.show("songs")
+    songs = lib_.property("songs")
+    settled(shell, qtbot)
+    row = next(i for i in range(songs.rowCount()) if songs.row(i)["path"] == path)
+    assert "ear changed on two computers" in lib_.marks.tip(songs.song_at(row))
+    cards = shell.engine.rootObjects()[0].property("problems")
+    cards.openRow(songs, row)
+    settled(shell, qtbot)
+    (card,) = [c for c in cards.property("problems") if c["kind"] == problems.SYNC]
+    assert cards.property("problems")[0] is not None and card["index"] == 0  # first
+    (button,) = find(shell, "problemAction-settle")
+    assert layout.faults(shell.window) == []
+    click(shell, button)
+    assert panel_.property("opened") and not cards.property("opened")
+    assert card["listing"] == "y" and lib_.property("view") == "songs"
+    settled(shell, qtbot)
+    assert find(shell, "syncHeading")
+    lib_.show("albums")
+    assert not panel_.property("opened")
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
 @pytest.mark.slow

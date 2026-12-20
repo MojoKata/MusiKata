@@ -468,6 +468,7 @@ class SyncPanel(QObject):
         self._available, self._executor = available, executor
         self._files = Files(root, read)
         self._open = False
+        self._apart = False  # opened from a song's card, not following the grid (`settle`)
         self._listing: Listing | None = None
         self._who: Mapping[str, Who] = {}
         self._rows: dict[str, dict[str, Any]] = {}
@@ -495,6 +496,17 @@ class SyncPanel(QObject):
     @Slot(str)
     def open(self, listing: str) -> None:
         """A row of the grid clicked: its panel, in the place of the one open there."""
+        self._apart = False
+        self._open_on(listing)
+
+    @Slot(str)
+    def settle(self, listing: str) -> None:
+        """Settle… on a song's card (R2.8.1): that problem's panel, in whichever view is open.
+        Once settled it shows the song's next one, and closes after the last."""
+        self._apart = True
+        self._open_on(listing)
+
+    def _open_on(self, listing: str) -> None:
         x = self._model.listing_of(listing)
         if x is None:
             return
@@ -519,12 +531,11 @@ class SyncPanel(QObject):
         self._was = now
 
     def _on_view(self) -> None:
-        if self._library.property("view") != "attention":
-            self.hide()
+        self.hide()  # the grid's, or a card's of the view left
 
     def _follow(self) -> None:
         """The grid's selection moved: its problem shown; none selected, the panel closed."""
-        if not self._open or self._batch is not None:
+        if not self._open or self._apart or self._batch is not None:
             return
         at = self._model.sync_selected()
         if self._listing is not None and at == self._listing.id:
@@ -541,7 +552,9 @@ class SyncPanel(QObject):
         if not self._open or self._listing is None or self._batch is not None:
             return
         x = self._model.listing_of(self._listing.id)
-        if x is not None and (x != self._listing or self._model.computers() != self._who):
+        if x is None and self._apart:
+            self.hide()  # settled on another computer
+        elif x is not None and (x != self._listing or self._model.computers() != self._who):
             self._show(x)
         else:
             self.changed.emit()  # its Also: links
@@ -660,7 +673,10 @@ class SyncPanel(QObject):
     @Slot(str)
     def show(self, listing: str) -> None:
         """An "Also:" link: that problem's row selected, its panel here."""
-        self._model.select_sync(listing)
+        if self._apart:
+            self.settle(listing)
+        else:
+            self._model.select_sync(listing)
 
     @Slot(int)
     def goTo(self, i: int) -> None:  # noqa: N802
@@ -677,7 +693,8 @@ class SyncPanel(QObject):
         if self._batch is not None:
             return "A choice is being saved"
         waits = later_of(x, self._checked)
-        if not waits and kind_of(x) != APPLY and not self._changes.journal_on():
+        if (not waits and kind_of(x) != APPLY and not self._sync.left()
+                and not self._changes.journal_on()):  # fmt: skip
             return "Sync isn't running here yet"
         return waits
 
@@ -740,6 +757,8 @@ class SyncPanel(QObject):
         if out.refused:
             self.changed.emit()
             return
+        if self._sync.left():  # out of sync: this folder alone, the listing's end (R20.12)
+            self._sync.settle_left(x.id)
         wrote = [w for w in out.saved if isinstance(w, Written)]
         if wrote:
             self._saved(wrote)
@@ -749,7 +768,16 @@ class SyncPanel(QObject):
 
     def _next(self, x: Listing) -> None:
         """The next row of the grid selected, then the one settled gone from it (the selection
-        gone with it would close the panel)."""
+        gone with it would close the panel); a card's, the song's next problem."""
+        if self._apart:
+            also = self.also() if kind_of(x) != APPLY else []
+            if kind_of(x) != APPLY:
+                self._model.settled(x.id)
+            if also:
+                self.settle(also[0]["id"])
+            else:
+                self.hide()
+            return
         after = self._model.next_sync(x.id)
         self._model.select_sync(after)
         if kind_of(x) != APPLY:

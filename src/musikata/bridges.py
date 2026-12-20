@@ -49,6 +49,7 @@ from musikata_core.clock import Clock, SystemClock
 from musikata_core.problems import Survey
 from musikata_core.tags import Written
 
+from . import syncrows
 from .attention import AttentionModel
 from .attention import count_text as attention_count_text
 from .folders import MODES as folders_modes
@@ -681,6 +682,7 @@ class Library(QObject):
         for model in self._marked():
             model.marks = self.marks
         self._attention.surveyed.connect(self._on_surveyed)
+        self._attention.grouped.connect(self._on_grouped)
         self._view = "albums"
         self._search = ""  # what the header's search box holds (R2.7)
         # the views a page was opened from, each with its page's id (a genre's: its name) and search
@@ -735,6 +737,14 @@ class Library(QObject):
     def _on_surveyed(self, survey: Survey) -> None:
         """Needs attention found again: every list's marks read again where they are."""
         self.marks.take(survey)
+        self._remark()
+
+    def _on_grouped(self, page: syncrows.Page) -> None:
+        """Sync's problems changed: the songs of each marked too (R2.8.2, R20.23)."""
+        self.marks.take_sync(page)
+        self._remark()
+
+    def _remark(self) -> None:
         for model in self._marked():
             model.marks_changed()
         self.marksChanged.emit()

@@ -640,6 +640,7 @@ class AttentionModel(QAbstractListModel):
     chipsChanged = Signal()
     choicesChanged = Signal()  # a group of copies' choice changed (R2.12)
     selectionChanged = Signal()
+    grouped = Signal(object)  # the Sync group's rows made anew (syncrows.Page): the marks'
     syncOpened = Signal(str)  # a row of the Sync group clicked, or Enter on it: its panel
     revealRow = Signal(int)  # a row to bring into view: a selection the tour made
     surveyed = Signal(object)  # the entries found again, by song (problems.Survey): the marks'
@@ -788,6 +789,7 @@ class AttentionModel(QAbstractListModel):
         if made == self._sync:
             return
         self._sync, self._sync_n = made, syncrows.counts(made.rows)
+        self.grouped.emit(made)
         if not self._sync_n[self._kind]:
             self._kind = syncrows.ALL  # the last of its kind settled
         self._shape()
@@ -1410,7 +1412,7 @@ class AttentionModel(QAbstractListModel):
         """Whether the Problems panel has something to show of row `row`'s song (the menu's
         Problems, R2.8.1)."""
         song = self.song_at(row)
-        return song is not None and bool(self._survey.shown(song))
+        return song is not None and (bool(self._survey.shown(song)) or song in self._sync.songs)
 
     @Slot(int, result=int)
     def albumAt(self, row: int) -> int:  # noqa: N802
