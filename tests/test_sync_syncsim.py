@@ -402,17 +402,17 @@ def test_a_removed_computer_pairing_again_is_told_then_pairs_under_a_new_key(see
     assert v.agreed and v.inside == frozenset(range(3)) and not v.stranded
 
 
-def test_a_newcomer_holding_this_library_joins_and_one_holding_another_is_refused():
+def test_a_newcomer_holding_this_library_joins_and_one_holding_another_combines():
     sim = Sim(4, seed=4)
     assert sim.pair_live(0, 1)
     assert sim.pair_live(0, 2, empty=False)  # its folder holds this library: joins, unfilled
     assert sim.last[0].outcome == pairing.Outcome(
         pairing.Kind.JOIN, False, False, False, sim.copies[0].records.library
     )
-    assert not sim.pair_live(0, 3, empty=False, library=computer_id(77))
-    assert sim.last[0].ended == pairing.ANOTHER_LIBRARY and sim.copies[3].records is None
+    assert sim.pair_live(0, 3, empty=False, library=computer_id(77))
+    assert sim.last[0].outcome.combines  # R20.22: the one that asked pressed Combine
     v = settled(sim)
-    assert v.inside == frozenset({0, 1, 2}) and v.agreed
+    assert v.inside == frozenset({0, 1, 2, 3}) and v.agreed
 
 
 @pytest.mark.parametrize("cut", ["records", "joined"])

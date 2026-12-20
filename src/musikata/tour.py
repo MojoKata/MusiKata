@@ -733,6 +733,8 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("X11-change-history", {"view": "albums", "history": "X11"}),
     ("X12-undo-received-add", {"view": "albums", "history": "X12"}),
     ("S09-sync-pairing", {"view": "albums", "settings": "sync", "sync": "S09"}),
+    ("S13-sync-combine", {"view": "albums", "settings": "sync", "sync": "S13"}),
+    ("S13-sync-combine-paired", {"view": "albums", "settings": "sync", "sync": "S13-paired"}),
     ("S10-sync-pairing-ended", {"view": "albums", "settings": "sync", "sync": "S10"}),
     ("S11-sync-unpaired", {"view": "albums", "settings": "sync", "sync": "S11"}),
     ("S12-sync-unpair", {"view": "albums", "settings": "sync", "sync": "S12"}),
@@ -1531,6 +1533,15 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
         return _listing(now, str(screen)), "Laptop", ""
     if screen in ("S06-shared", "L39"):
         return _syncing(screen, now), "Den-PC" if screen == "S06-shared" else "Studio-PC", ""
+    if screen in ("S13", "S13-paired"):  # S09's, both having pressed Pair (R20.22)
+        state, me, asked = sync_shown("S09", now)
+        assert state is not None and state.pairing is not None
+        over, (line, more) = screen == "S13-paired", pairing.combine_text("Desktop", 1020, 1412)
+        if over:
+            line, more = "Paired with Desktop", pairing.comparing_text(1020, 1412)
+        stage = pairing.Stage.PAIRED if over else pairing.Stage.ASKING
+        shown = replace(state.pairing, stage=stage.value, words=(), lines=(line, more), over=over)
+        return replace(state, pairing=shown), me, asked
     if screen not in ("S06", "S09", "S10", "S11", "S12", "X09"):
         return None, "", ""
     me = "Studio-PC" if screen == "S06" else "Laptop"

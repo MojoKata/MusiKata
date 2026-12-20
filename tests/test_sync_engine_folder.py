@@ -832,3 +832,41 @@ def test_the_dismissals_the_app_took_are_marked_in_the_record(make, tmp_path):  
             and laptop.state().folder.dismissals == ()
         )
     )
+
+
+@slow
+def test_two_folders_each_set_up_with_its_own_music_become_one_library(make, tmp_path):  # noqa: F811
+    """R20.22 whole, over real files: songs of either side reach the other, the one that differs
+    stays on each as it was and is listed on both, and settled on one it ends the same."""
+    roots_ = {}
+    for who, library, songs in (
+        ("Studio", LIB, {"LD/one.wav": (1, "One"), "LD/studio.wav": (2, "Studio's")}),
+        ("Laptop", "", {"LD/one.wav": (1, "Won"), "LD/laptop.wav": (3, "Laptop's")}),
+    ):
+        root = music(tmp_path, who, library) if library else music(tmp_path, who)
+        for path, (tone, title) in songs.items():
+            wav(os.path.join(root.root, path), tone, title=title)
+        days = 60 if who == "Studio" else 10
+        settings.set_root_at(root.root, ["tags", "history_days"], days)
+        roots_[who] = engine(make, who, root, trash=trasher(tmp_path, who))
+    studio, laptop = roots_["Studio"], roots_["Laptop"]
+    pair_by_address(studio, laptop, "Studio", "Laptop", combine=True)
+    studio.answer(CLOSE)
+    laptop.answer(CLOSE)
+    s_root, l_root = studio._root.root, laptop._root.root
+    every = {"LD/one.wav", "LD/studio.wav", "LD/laptop.wav"}
+    assert advancing(studio, lambda: set(songs_of(s_root)) == set(songs_of(l_root)) == every)
+    kept = lambda e: [x for x in e.state().folder.kept if x.field == "title"]  # noqa: E731
+    assert advancing(studio, lambda: kept(studio) and kept(laptop))
+    assert songs_of(s_root)["LD/one.wav"][0] == "One" and songs_of(l_root)["LD/one.wav"][0] == "Won"
+    assert kept(studio)[0].id == kept(laptop)[0].id
+
+    def days_of(root):
+        with open(settings.root_path(root), encoding="utf-8") as f:
+            return json.load(f)["tags"]["history_days"]
+
+    assert advancing(studio, lambda: days_of(l_root) == 60) and days_of(s_root) == 60
+    save_tags(os.path.join(s_root, "LD/one.wav"), {"title": "Won"}, audio_hash=scanner.audio_hash)
+    studio.scan()  # settled by hand, the other's title typed here
+    assert advancing(studio, lambda: not kept(studio) and not kept(laptop))
+    assert songs_of(s_root) == songs_of(l_root)

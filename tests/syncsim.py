@@ -1028,6 +1028,9 @@ class Sim:
         if p.stage is pairing.Stage.WORDS and not p.pressed:
             p.pair()
             self._step(link, side, link.sessions[side].tick())
+        if p.stage is pairing.Stage.ASKING:  # two libraries: Combine pressed (R20.22)
+            p.combine()
+            self._step(link, side, link.sessions[side].tick())
         for records in (p.records, p.learned):
             if records is not None and id(records) not in link.kept.setdefault(side, set()):
                 link.kept[side].add(id(records))

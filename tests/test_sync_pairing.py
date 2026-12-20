@@ -55,7 +55,6 @@ LIB_B = "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c"
 GB = room.GB
 TB = 1000 * GB
 NA, NB = b"\x11" * 32, b"\x22" * 32
-LATER = "comes in a later version."
 UNWRITTEN = "Nothing was written."
 SIZES = "212 GB needed, 180 GB free"
 NOTHING = "Nothing changed."
@@ -83,8 +82,9 @@ class Clock:
 
 
 def facts(computer, library=LIB_A, cluster=None, empty=False, size=212 * GB, disk=2 * TB,
-          free=TB, former=None, alone=False):  # fmt: skip
-    return Facts(computer, library, cluster, empty, size, disk, free, former, alone=alone)
+          free=TB, former=None, alone=False, songs=0):  # fmt: skip
+    return Facts(computer, library, cluster, empty, size, disk, free, former, alone=alone,
+                 songs=songs)  # fmt: skip
 
 
 def numbers(*values):
@@ -322,14 +322,11 @@ def expected(standings, a, b):
     if standings in ("caller", "listener"):
         intro, newcomer = (a, b) if standings == "caller" else (b, a)
         side = "a" if standings == "caller" else "b"
-        joins = newcomer.empty or newcomer.library == intro.library
-        return (Kind.JOIN, side) if joins else (Kind.ANOTHER_LIBRARY, None)
+        return Kind.JOIN, side
     # neither: the one holding a library founds; both empty, or one library on both, the caller
     if a.empty != b.empty:
         return Kind.JOIN, "b" if a.empty else "a"
-    if a.empty or a.library == b.library:
-        return Kind.JOIN, "a"
-    return Kind.ANOTHER_LIBRARY, None
+    return Kind.JOIN, "a"
 
 
 @pytest.mark.parametrize(
@@ -353,6 +350,11 @@ def test_every_pair_of_standings_by_every_pair_of_folders(standings, fa, fb):
         assert got.founds is (standings == "neither")
         assert got.library == (la if intro == "a" else lb)
         assert got.fills is (eb if intro == "a" else ea)
+        # a folder holding another library combines the two (R20.22), and takes the id as an
+        # empty one does
+        newcomer_empty, differ = (eb if intro == "a" else ea), la != lb
+        assert got.combines is (differ and not newcomer_empty)
+        assert got.takes is (newcomer_empty or differ)
 
 
 def test_the_outcome_rows_named():
@@ -467,6 +469,7 @@ def good(kind, side="a"):
         "reveal": wire.Reveal(number).to_wire(),
         "confirm": wire.Confirm().to_wire(),
         "facts": good_facts(side).to_wire(),
+        "combine": wire.Combine().to_wire(),
         "records": wire.Records(records=()).to_wire(),
         "joined": {"type": "joined", "name": {}},
     }[kind]
@@ -851,11 +854,6 @@ def test_one_cluster_is_paired_already_only_when_each_sides_records_hold_the_oth
             ("Laptop's library syncs with other computers.", ""),
         ),
         (
-            facts(A_ID, LIB_A), facts(B_ID, LIB_B), pairing.ANOTHER_LIBRARY,
-            ("This folder holds another library.", f"Pairing it with Desktop's {LATER}"),
-            ("This folder holds another library.", f"Pairing it with Laptop's {LATER}"),
-        ),
-        (
             facts(A_ID, empty=True, free=180 * GB), facts(B_ID, size=212 * GB), pairing.NO_ROOM,
             (SIZES, f"There isn't room here for Desktop's library. {UNWRITTEN}"),
             (SIZES, f"There isn't room on Laptop for this library. {UNWRITTEN}"),
@@ -1104,7 +1102,6 @@ class Pipe:
         (facts(A_ID, empty=True, size=0), facts(B_ID, LIB_B, empty=True, size=0), PAIRED, PAIRED),
         (facts(A_ID, cluster="c" * 64), facts(B_ID, cluster="c" * 64), "not paired", "not paired"),
         (facts(A_ID, cluster="c" * 64), facts(B_ID, cluster="d" * 64), CLUSTERS, CLUSTERS),
-        (facts(A_ID, LIB_A), facts(B_ID, LIB_B), "another library", "another library"),
         (facts(A_ID, empty=True, free=10 * GB), facts(B_ID), "no room", "no room"),
     ],
 )  # fmt: skip
@@ -1500,7 +1497,7 @@ def test_the_picked_computers_call_back_is_kept_in_the_panels_place_once():
     ("reason", "believed"),
     [
         (WORDS, True), (CANCELED, True), (UNANSWERED, True), (CROSSED, True),
-        (PAIRED, False), (pairing.NO_ROOM, False), (pairing.ANOTHER_LIBRARY, False),
+        (PAIRED, False), (pairing.NO_ROOM, False),
         (pairing.ANOTHER_CLUSTER, False), (BUSY, False), (pairing.REMOVED, False),
         (pairing.NOT_PAIRED, False), (pairing.BAD_RECORDS, False), (session.LOST, True),
     ],
@@ -1750,7 +1747,7 @@ def test_a_copy_alone_in_another_cluster_joins_the_others(
         assert not got.founds and got.library == LIB_A
         other = facts(B_ID, LIB_B, "d" * 64, alone=b_alone)
         lone = outcome(replace(a, alone=True), replace(other, alone=False))
-        assert lone.kind is Kind.ANOTHER_LIBRARY  # alone, but holding another library
+        assert lone.kind is Kind.JOIN and lone.combines  # alone, holding another library
 
 
 @pytest.mark.parametrize("side", ["a", "b"])
@@ -2113,3 +2110,86 @@ def test_a_library_whose_size_cant_be_read_isnt_taken_by_an_empty_folder():
     )
     same = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_A))
     assert same.kind is not Kind.NO_ROOM  # a copy of the library takes nothing in
+
+
+# ---------- two libraries made one (R20.22, S13) ----------
+
+
+def asking(**kw):
+    """Both pressed Pair, Laptop (the caller) holding 1,020 songs of its own, Desktop 1,412."""
+    kw.setdefault("a_facts", facts(A_ID, LIB_A, songs=1020))
+    kw.setdefault("b_facts", facts(B_ID, LIB_B, songs=1412))
+    return Duo(**kw).begin().press("a").press("b")
+
+
+def test_only_the_computer_that_asked_is_asked_and_nothing_is_written_before():
+    duo = asking()
+    assert duo.a.stage is Stage.ASKING and duo.b.stage is Stage.EXCHANGING
+    assert pairing.combine_text("Desktop", *duo.a.songs) == (
+        "Desktop's library and this one will become one",
+        "1,020 songs here, 1,412 there. Songs on one side go to the other; songs that differ are "
+        "listed to settle.",
+    )
+    assert duo.b.waits_to_combine and not duo.a.waits_to_combine
+    assert duo.a.records is duo.b.records is None
+    assert "records" not in duo.types("a") + duo.types("b")
+
+
+def test_combine_makes_them_one_under_the_askers_id_when_neither_is_paired():
+    duo = asking()
+    duo.a.combine()
+    duo.deliver("a", duo.a.tick())
+    assert duo.a.ended == duo.b.ended == PAIRED
+    assert duo.b.outcome.library == LIB_A and duo.b.outcome.takes
+    assert duo.a.records.fingerprints == duo.b.records.fingerprints
+    assert pairing.paired_text("Desktop", duo.a) == (
+        "Paired with Desktop",
+        "Comparing 1,020 songs here with 1,412 there. Songs that differ are listed in Needs "
+        "attention.",
+    )
+    assert pairing.paired_text("Laptop", duo.b)[1].startswith(
+        "Comparing 1,412 songs here with 1,020"
+    )
+    duo.a.combine()  # pressed again: nothing
+    assert duo.a.tick() == []
+
+
+def test_combine_from_a_newcomer_waits_for_the_others_records():
+    records = cluster.Records.start(cluster.found(B_KEY, LIB_B, B_ID, "Desktop", 1_765_000_000_000))
+    duo = asking(b_facts=facts(B_ID, LIB_B, records.cluster, alone=True), b_records=records)
+    assert duo.a.stage is Stage.ASKING and not duo.a.introducing
+    duo.a.combine()
+    duo.deliver("a", duo.a.tick())
+    assert duo.a.ended == duo.b.ended == PAIRED and duo.a.outcome.library == LIB_B
+
+
+def test_cancel_there_ends_it_on_both_with_nothing_written():
+    duo = asking()
+    duo.a.cancel()
+    duo.b.closed(CANCELED, True)
+    assert duo.a.records is duo.b.records is None
+    assert pairing.ended_text(duo.b.ending, "Laptop") == ("Laptop canceled", NOTHING)
+
+
+def test_the_question_has_five_minutes_and_says_so_on_both_when_left():
+    duo = asking()
+    duo.clock["a"].advance(61.0)
+    assert duo.a.tick() == [] and duo.a.stage is Stage.ASKING  # past the other steps' minute
+    duo.clock["a"].advance(240.0)
+    duo.a.tick()
+    duo.b.closed(UNANSWERED, True)
+    assert pairing.ended_text(duo.a.ending, "Desktop") == ("Combine wasn't answered", NOTHING)
+    assert pairing.ended_text(duo.b.ending, "Laptop") == ("Laptop didn't answer", NOTHING)
+
+
+def test_records_or_a_combine_out_of_turn_end_it():
+    duo = asking()
+    records, _ = introducer_records()
+    duo.b.receive(wire.Records(records=(records.founding.to_json(),)).to_wire())
+    assert duo.b.ended == session.OUT_OF_STEP  # before the one who was asked said so
+    duo = asking()
+    duo.a.receive(wire.Combine().to_wire())  # the one asked is never told
+    assert duo.a.ended == session.OUT_OF_STEP
+    duo = Duo(a_facts=facts(A_ID, empty=True)).begin().press("a")
+    duo.b.receive(wire.Combine().to_wire())  # nothing to combine
+    assert duo.b.ended == session.OUT_OF_STEP

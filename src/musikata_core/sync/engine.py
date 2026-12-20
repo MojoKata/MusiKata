@@ -115,6 +115,7 @@ CALL_S = 30.0  # seconds a test's `call` waits for the sync thread
 TIMER_RESTARTS = 10  # the timer started again this many times at most, then the error stands
 AGAIN_S = 10.0  # seconds Pair again waits for the computers heard to give their names
 PAIR, CANCEL, CLOSE = "pair", "cancel", "close"  # what `answer` is given
+COMBINE = "combine"
 
 
 @dataclass(frozen=True)
@@ -287,9 +288,11 @@ class Folder(Protocol):
 
     def size(self) -> int | None: ...
 
+    def songs(self) -> int: ...
+
     def disk(self) -> tuple[int, int]: ...
 
-    def adopt(self, library: str) -> bool: ...
+    def adopt(self, library: str, combining: bool = False) -> bool: ...
 
     def held_elsewhere(self, library: str) -> bool: ...
 
@@ -366,6 +369,24 @@ class RootFolder:
             return None
         return int(total)
 
+    def songs(self) -> int:
+        """How many songs the library holds, counted as `size` is; 0 when it can't be read."""
+        if self.scanned is not None and not self.scanned():
+            return sum(1 for seen in scanner.walk(self.root, self.skip) if seen.song)
+        path = os.path.join(self.roots_base, self.index(), "musikata.db")
+        if not os.path.exists(path):
+            return 0
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                (n,) = c.execute("SELECT COUNT(*) FROM song").fetchone()
+            finally:
+                c.close()
+        except sqlite3.Error as e:
+            log.warning("the library's songs couldn't be counted from %s: %s", path, e)
+            return 0
+        return int(n)
+
     def disk(self) -> tuple[int, int]:
         usage = shutil.disk_usage(self.root)
         return usage.total, usage.free
@@ -374,9 +395,12 @@ class RootFolder:
         """Whether another folder on this computer holds `library` (`roots.held_elsewhere`)."""
         return roots.held_elsewhere(self.root, library, self.roots_base) is not None
 
-    def adopt(self, library: str) -> bool:
-        """The library id taken (`roots.adopt`); the index is kept under it from now on."""
-        if not roots.adopt(self.root, library, self.roots_base, self.empty):
+    def adopt(self, library: str, combining: bool = False) -> bool:
+        """The library id taken (`roots.adopt`), by an empty folder, or one whose library is made
+        one with the other (`combining`, R20.22); the index is kept under it from now on."""
+        if not roots.adopt(
+            self.root, library, self.roots_base, (lambda: True) if combining else self.empty
+        ):
             return False
         self._index = library
         return True
@@ -431,18 +455,20 @@ def facts_of(
     size: int,
     disk: int,
     free: int,
+    songs: int = 0,
 ) -> pairing.Facts:
     """This copy's facts for a pairing (A8.8): its cluster when its records hold it in under this
     key (alone in it or not), else the cluster whose records name its id but leave it out (removed,
     replaced, or a key made new since); the folder and the room as given."""
     if records is None:
-        return pairing.Facts(computer, library, None, empty, size, disk, free)
+        return pairing.Facts(computer, library, None, empty, size, disk, free, songs=songs)
     c = records.work_out()
     inside = is_in(records, computer, fingerprint)
     named = computer.lower() in c.computer_of.values()
     return pairing.Facts(
         computer, library, c.cluster if inside else None, empty, size, disk, free,
         None if inside or not named else c.cluster, alone=inside and len(c.members) == 1,
+        songs=songs,
     )  # fmt: skip
 
 
@@ -555,6 +581,10 @@ def shown(
         lines = tuple(t for t in said if t) if said is not None else ()
     elif p.stage is pairing.Stage.WAITING:
         lines = (pairing.waiting_text(who),)
+    elif p.stage is pairing.Stage.ASKING:
+        lines = pairing.combine_text(who, *p.songs)
+    elif p.waits_to_combine:
+        lines = (pairing.combining_text(who),)
     elif p.stage is pairing.Stage.WORDS:
         lines = (pairing.check_text(who) if calling else pairing.shows_text(who),)
         if not calling:
@@ -632,7 +662,7 @@ class Engine:
         self.folder, self.computer, self.config = folder, computer, config
         # the music folder in sync: the app's journal, the trash, the tags' writer (A3.4's), the
         # scan's read of a file (tests pass fakes), the transfer's sizes, whether the history
-        # is kept, and a fill's plan's taker (#180's comparison)
+        # is kept, and a fill's plan's taker
         self.journal, self._trash, self._write_tags, self._look = journal, trash, write_tags, look
         self._sizes, self._history_on, self.on_plan = sizes, history_on, on_plan
         self._index = index  # the app's index of the root: sync's scan keeps its reads there
@@ -1137,7 +1167,8 @@ class Engine:
         self._later(lambda: self._spawn(self._pair(key, again), "pairing"))
 
     def answer(self, choice: str, serial: int | None = None) -> None:
-        """The panel's or the request's buttons: PAIR (the words compared), CANCEL, or CLOSE (Done
+        """The panel's or the request's buttons: PAIR (the words compared), COMBINE
+        (the two libraries made one, R20.22), CANCEL, or CLOSE (Done
         or Close: the pairing canceled if not over, and let go of), for the pairing shown as
         `serial` (`Shown.serial`): a press for one no longer shown (a request cut, another in its
         place) does nothing. None: whichever is shown, the panel first (tests)."""
@@ -1485,7 +1516,7 @@ class Engine:
             r.keep_record(rec, defer=True)  # written with the next batch or minute (M7)
 
     def _on_plan(self, plan: record.Plan) -> None:
-        """A fill's plan (A8.12): for #180's comparison; kept for the State's counts now."""
+        """A fill's plan (A8.12), kept for the State's counts."""
         self._fill_plan = plan
         try:
             self.on_plan(plan)
@@ -1986,8 +2017,9 @@ class Engine:
         if size is None:  # said as too large for any disk: an empty newcomer won't take it
             size = pairing.UNKNOWN_SIZE
         return facts_of(
-            self.records, self.computer, self._fp, root.library(), empty, size, disk, free
-        )
+            self.records, self.computer, self._fp, root.library(), empty, size, disk, free,
+            root.songs(),
+        )  # fmt: skip
 
     def _begun(self, link: net.Link) -> None:
         """A `pair` connection handed to its pairing: the panel's own call, a request shown, or
@@ -2029,6 +2061,8 @@ class Engine:
             return
         if choice == PAIR:
             o.p.pair()
+        elif choice == COMBINE:
+            o.p.combine()
         elif choice in (CANCEL, CLOSE):
             o.p.cancel()
         self._poke(o)
@@ -2145,10 +2179,10 @@ class Engine:
 
     def _keep(self, p: pairing.Pairing) -> bool:
         """What a pairing holds, kept before the step that says it (A8.8): the introducer's records
-        before it sends them, the newcomer's before its `joined`. An empty folder takes the library
-        id last, once its records and its mark are written, and those are put back as they were
-        when it can't (the folder no longer empty), so a pairing that ends changes nothing. False,
-        the pairing ended (`unkept`), when it can't be kept."""
+        before it sends them, the newcomer's before its `joined`. An empty folder, or one
+        combining, takes the library id last, once its records and its mark are written, and those
+        are put back as they were when it can't (the folder no longer empty), so a pairing that
+        ends changes nothing. False, the pairing ended (`unkept`), when it can't be kept."""
         held, root = p.records, self._root
         if held is None or root is None:
             return True
@@ -2157,11 +2191,11 @@ class Engine:
             mine = self.records
             new = mine.merge(held) if mine is not None and mine.cluster == held.cluster else held
         elif p.stage is pairing.Stage.PAIRED and p.outcome is not None:
-            if p.outcome.fills and root.held_elsewhere(p.outcome.library):
+            if p.outcome.takes and root.held_elsewhere(p.outcome.library):
                 p.unkept("another folder here holds that library", pairing.HELD_HERE)
                 return False
             fills = (
-                p.outcome.library if p.outcome.fills and p.outcome.library != root.library() else ""
+                p.outcome.library if p.outcome.takes and p.outcome.library != root.library() else ""
             )
             new = held
         else:
@@ -2190,7 +2224,8 @@ class Engine:
         kept = replace(self._kept, records=new, notice=None, closed=False, aside=aside)
         why = problem = store.set_aside_cluster(root.root) if self._foreign else ""
         why = problem = why or store.save_cluster(root.root, kept, self._file.state)
-        if not why and fills and not root.adopt(fills):  # the id taken last
+        combining = p.outcome is not None and p.outcome.combines
+        if not why and fills and not root.adopt(fills, combining):  # the id taken last
             why = "this folder isn't empty now"
         if why:
             # put back as they were, so a pairing that ends changes nothing (A8.8)
@@ -2380,7 +2415,8 @@ def _scan(
             saves[c] = claim.read_saves(root.root, c)
     excluded = scanner.ignored_folders(root.root, root.skip)
     return replica.Scan(started, rows, held=tuple(held()), unreachable=sorted(tree.unreachable),
-                        excluded=excluded, saves=saves)  # fmt: skip
+                        excluded=excluded, saves=saves,
+                        settings=journals.settings_of(root.root) if founding else {})  # fmt: skip
 
 
 def _settle[T](future: asyncio.Future[T], value: T) -> None:

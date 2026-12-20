@@ -74,6 +74,7 @@ WORD_LIST = "eff_short_wordlist_1.txt"
 LIST_SIZE = 1296  # EFF's short word list #1: 6^4 words, one per roll of four dice
 WORD_COUNT = 3
 MINUTE = 60.0  # seconds a pairing waits on each half of it
+QUESTION = 5 * 60.0  # and on the caller's Combine or Cancel, a question to read (R20.22)
 IGNORE_FOR = 30 * 60.0  # seconds Cancel ignores the sender's key and its address
 # after a request that ended before its words were confirmed, and not by the person here, every
 # caller not a member is told "busy" for 10 seconds, doubling with each such end, up to 10 minutes
@@ -92,7 +93,6 @@ UNANSWERED = "unanswered"
 BUSY = "busy"
 CROSSED = "crossed"
 ANOTHER_CLUSTER = "another cluster"
-ANOTHER_LIBRARY = session.ANOTHER_LIBRARY
 NO_ROOM = "no room"
 UNKNOWN_SIZE = wire.MAX_FILE  # a library whose size can't be read: no disk has room for it
 BAD_RECORDS = "bad records"
@@ -113,7 +113,6 @@ class Kind(Enum):
     REKEY = "re-key"  # the same, the newcomer's id kept with its new key: paired again in place
     NOT_PAIRED = NOT_PAIRED  # one cluster said, not held in: the records passed, then it ends
     ANOTHER_CLUSTER = ANOTHER_CLUSTER
-    ANOTHER_LIBRARY = ANOTHER_LIBRARY
     NO_ROOM = NO_ROOM
     THIS_COMPUTER = THIS_COMPUTER
 
@@ -129,6 +128,7 @@ class Stage(Enum):
     WORDS = "words"  # the words shown; neither Pair yet, or only the other's
     WAITING = "waiting"  # Pair pressed here: "Waiting for Desktop to press Pair"
     EXCHANGING = "exchanging"  # both confirmed: the facts, the outcome, the records
+    ASKING = "asking"  # the caller's: the two libraries made one? (Combine, Cancel, R20.22)
     PAIRED = "paired"
     ENDED = "ended"
 
@@ -142,7 +142,8 @@ class Facts:
     and free space, in bytes; whether its records hold the other's proved key in (`holds`: the
     pairing says it, not the app); and whether no other member is in its cluster (`alone`). A
     copy's cluster is the one whose records hold its own key in, alone in it or not: a copy left
-    alone keeps it, and the removals it owes (A8.9)."""
+    alone keeps it, and the removals it owes (A8.9). And how many songs the library holds
+    (`songs`, what combining two says)."""
 
     computer: str
     library: str
@@ -154,18 +155,19 @@ class Facts:
     former: str | None = None
     holds: bool = False
     alone: bool = False
+    songs: int = 0
 
     def to_wire(self) -> Message:
         return wire.Facts(
             self.computer, self.library, self.cluster, self.former,
-            self.empty, self.size, self.disk, self.free, self.holds, self.alone,
+            self.empty, self.size, self.disk, self.free, self.holds, self.alone, self.songs,
         ).to_wire()  # fmt: skip
 
     @classmethod
     def from_wire(cls, f: wire.Facts) -> Facts:
         return cls(
             f.computer, f.library, f.cluster, f.empty, f.size, f.disk, f.free, f.former, f.holds,
-            f.alone,
+            f.alone, f.songs,
         )  # fmt: skip
 
 
@@ -183,6 +185,12 @@ class Outcome:
     library: str = ""
     needed: int = 0
     free: int = 0
+    combines: bool = False  # the newcomer's folder holds another library: the two made one
+
+    @property
+    def takes(self) -> bool:
+        """Whether the newcomer's folder takes the library id: an empty one, or one combining."""
+        return self.fills or self.combines
 
 
 def outcome(caller: Facts, listener: Facts) -> Outcome:
@@ -193,7 +201,8 @@ def outcome(caller: Facts, listener: Facts) -> Outcome:
     paired already when each side's records hold the other in, else it ends once the records that
     put a side out are passed; two clusters end it; neither in one, the copy holding a library
     founds (the caller when both hold one, or when both are empty) and the other joins; a folder
-    holding another library ends it (until #180); an empty newcomer without room ends it."""
+    holding another library combines the two, the caller asked first (R20.22); an empty newcomer
+    without room ends it."""
     if caller.computer == listener.computer:
         return Outcome(Kind.THIS_COMPUTER)
     both = caller.cluster is not None and listener.cluster is not None
@@ -212,8 +221,6 @@ def outcome(caller: Facts, listener: Facts) -> Outcome:
     else:
         calling = True  # both empty, or both holding a library: the caller's kept
     introducer, newcomer = (caller, listener) if calling else (listener, caller)
-    if not newcomer.empty and newcomer.library != introducer.library:
-        return Outcome(Kind.ANOTHER_LIBRARY)
     if newcomer.empty and not room.fits(introducer.size, newcomer.disk, newcomer.free):
         return Outcome(Kind.NO_ROOM, calling, needed=introducer.size, free=newcomer.free)
     again = not founds and newcomer.former is not None and newcomer.former == introducer.cluster
@@ -225,6 +232,7 @@ def outcome(caller: Facts, listener: Facts) -> Outcome:
         introducer.library,
         introducer.size if newcomer.empty else 0,
         newcomer.free if newcomer.empty else 0,
+        combines=not newcomer.empty and newcomer.library != introducer.library,
     )
 
 
@@ -270,7 +278,7 @@ def words(
 
 # the reasons of the pairing's own a bye may give, beside the session's (lost, malformed, …)
 _SAID = frozenset(
-    {PAIRED, WORDS, CANCELED, UNANSWERED, BUSY, CROSSED, ANOTHER_CLUSTER, ANOTHER_LIBRARY,
+    {PAIRED, WORDS, CANCELED, UNANSWERED, BUSY, CROSSED, ANOTHER_CLUSTER,
      NO_ROOM, BAD_RECORDS, REMOVED, THIS_COMPUTER, NOT_PAIRED, NEW_KEY}
 )  # fmt: skip
 
@@ -315,6 +323,7 @@ class Ending:
     held_there: bool = True  # the other's records hold this computer in (its facts said so)
     held_here: bool = True  # this computer's records hold the other in
     kept: bool = False  # this side (the introducer) kept the other's introduction
+    asked: bool = False  # while the caller was asked to combine the two libraries (R20.22)
 
 
 class Pairing:
@@ -382,6 +391,7 @@ class Pairing:
         self._came = self._came_bytes = 0
         self._since: float | None = None  # when the current minute started
         self._out: list[Message] = []
+        self._combined = False  # Combine pressed on the caller
 
     # ----- the session's interface
 
@@ -395,7 +405,23 @@ class Pairing:
     def deadline(self) -> float | None:
         if self._since is None or self.stage in (Stage.PAIRED, Stage.ENDED):
             return None
-        return self._since + MINUTE
+        return self._since + (QUESTION if self._asks and not self._combined else MINUTE)
+
+    @property
+    def songs(self) -> tuple[int, int]:
+        """How many songs this library holds and the other, as the facts said (0 before)."""
+        return (0 if self.mine is None else self.mine.songs,
+                0 if self.theirs is None else self.theirs.songs)  # fmt: skip
+
+    @property
+    def waits_to_combine(self) -> bool:
+        """Whether the other side is asked, this one waiting (its request says so)."""
+        return self._asks and not self._combined and not self.calling and self.ended is None
+
+    @property
+    def _asks(self) -> bool:
+        """Whether the two libraries are made one, which the caller is asked first."""
+        return self.outcome is not None and self.outcome.combines
 
     def begin(
         self, calling: bool, own: keys.Key, other: bytes, computer: str | None
@@ -446,6 +472,8 @@ class Pairing:
             handled = self._confirm(out)
         elif isinstance(kind, wire.Facts):
             handled = self._their_facts(kind, out)
+        elif isinstance(kind, wire.Combine):
+            handled = self._combine(out)
         elif isinstance(kind, wire.Records):
             handled = self._records_in(kind, out)
         else:
@@ -458,7 +486,7 @@ class Pairing:
         out, self._out = self._out, []
         deadline = self.deadline
         if deadline is not None and self.clock.monotonic() >= deadline:
-            if self.stage is not Stage.EXCHANGING:
+            if self.stage is not Stage.EXCHANGING or (self._asks and not self._combined):
                 self._end(UNANSWERED)
             else:  # the facts or the records never came, or never let this side in
                 self._end(BAD_RECORDS if self._came else session.TIMED_OUT, detail="minute")
@@ -484,8 +512,10 @@ class Pairing:
         caller "busy" (a request ignored, or replaced by Find computers there); after, Cancel, the
         introducer's refusals (to the newcomer) and the newcomer's of the records (to the
         introducer). Never an outcome's (each side works it out itself) nor "paired"."""
-        if self.stage is Stage.EXCHANGING:
+        if self.stage in (Stage.EXCHANGING, Stage.ASKING):
             said = {CANCELED}
+            if self._asks and not self._combined:
+                said.add(UNANSWERED)
             if self.outcome is not None and self.outcome.caller_introduces is not None:
                 said |= {BAD_RECORDS} if self.introducing else {REMOVED, NEW_KEY}
             return frozenset(said)
@@ -517,6 +547,29 @@ class Pairing:
             self._both_pressed(self._out)
         else:
             self.stage = Stage.WAITING
+
+    def combine(self) -> None:
+        """Combine pressed (R20.22): `combine` goes at the session's next tick, with this side's
+        records when it introduces, and the joining goes on."""
+        if self.stage is not Stage.ASKING or self.outcome is None:
+            return
+        self._out.append(wire.Combine().to_wire())
+        self._go_on(self._out)
+
+    def _go_on(self, out: list[Message]) -> None:
+        assert self.outcome is not None
+        self._combined, self.stage = True, Stage.EXCHANGING
+        self._since = self.clock.monotonic()
+        if self.introducing:
+            self._introduce(self.outcome, out)
+
+    def _combine(self, out: list[Message]) -> bool:
+        if self.calling or not self._asks or self._combined:
+            return False
+        if self.stage is not Stage.EXCHANGING:
+            return False
+        self._go_on(out)
+        return True
 
     def cancel(self) -> None:
         """Cancel pressed on the panel or the request; a request's ignores the caller's key for
@@ -622,6 +675,10 @@ class Pairing:
             self._end(result.kind.value)
         elif result.kind is Kind.ALREADY:
             self._paired()
+        elif result.combines:  # nothing written until the caller says so
+            self._since = self.clock.monotonic()
+            if self.calling:
+                self.stage = Stage.ASKING
         elif result.caller_introduces == self.calling:
             self._introduce(result, out)
 
@@ -687,6 +744,8 @@ class Pairing:
     def _records_in(self, message: wire.Records, out: list[Message]) -> bool:
         if self.stage is not Stage.EXCHANGING or self.outcome is None or self.introducing:
             return False
+        if self._asks and not self._combined:
+            return False  # nothing is taken before the caller combined
         if self.outcome.kind is Kind.NOT_PAIRED:  # the other's proof read: a removal is taken
             self._learn(message.records)
             self._end(NOT_PAIRED)
@@ -772,6 +831,7 @@ class Pairing:
             self.theirs is None or self.theirs.holds,
             self.mine is None or self.mine.holds,
             self.introducing and self.records is not None,
+            self._asks and not self._combined,
         )
         before, self.stage = self.stage, Stage.ENDED
         # a request ended before its words were confirmed, not by the person here: back off
@@ -1066,9 +1126,37 @@ def paired_text(name: str, p: Pairing | None = None) -> tuple[str, str]:
     """The panel once paired (S09): "Paired with Desktop", with the room line when this folder is
     the one filled ("Paired with Desktop: 212 GB needed, 640 GB free"), and what follows."""
     o = None if p is None else p.outcome
+    if p is not None and o is not None and o.combines:
+        return f"Paired with {name}", comparing_text(*p.songs)
     if p is None or o is None or not p.fills_here:
         return f"Paired with {name}", ""
     return f"Paired with {name}: {room.needed_text(o.needed, o.free)}", ARRIVES
+
+
+def _songs(n: int) -> str:
+    return "1 song" if n == 1 else f"{n:,} songs"
+
+
+def comparing_text(here: int, there: int) -> str:
+    """What follows "Paired with Desktop" once the two libraries are made one (S13)."""
+    return (
+        f"Comparing {_songs(here)} here with {there:,} there. Songs that differ are listed in "
+        "Needs attention."
+    )
+
+
+def combine_text(name: str, here: int, there: int) -> tuple[str, str]:
+    """R20.22's question on the computer that asked (S13): its line and what follows, with how
+    many songs each library holds."""
+    return f"{name}'s library and this one will become one", (
+        f"{_songs(here)} here, {there:,} there. Songs on one side go to the other; songs that "
+        "differ are listed to settle."
+    )
+
+
+def combining_text(name: str) -> str:
+    """The other computer's request while the one that asked is asked to combine (R20.22)."""
+    return f"Waiting for {name} to combine the two libraries"
 
 
 def request_title(name: str, again: bool = False) -> str:
@@ -1120,6 +1208,9 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         return "The words didn't match", "Nothing changed. Pair again for new words."
     if reason == CANCELED:
         return (f"{name} canceled", _NOTHING) if e.by_other else None
+    if reason == UNANSWERED and e.asked:  # Combine or Cancel, left unanswered on the caller
+        return ("Combine wasn't answered", _NOTHING) if e.calling else (
+            f"{name} didn't answer", _NOTHING)  # fmt: skip
     if reason == UNANSWERED:  # the side that never pressed Pair just closes
         unpressed_request = not e.calling and not e.pressed
         return None if e.they_pressed or unpressed_request else (f"{name} didn't answer", _NOTHING)
@@ -1138,10 +1229,6 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         if e.filled_here:
             return sizes, f"There isn't room here for {name}'s library. Nothing was written."
         return sizes, f"There isn't room on {name} for this library. Nothing was written."
-    if reason == ANOTHER_LIBRARY:
-        return "This folder holds another library.", (
-            f"Pairing it with {name}'s comes in a later version."
-        )
     if reason == ANOTHER_CLUSTER:
         if e.calling:
             return "This folder's library syncs with other computers.", "Unpair it there first."
