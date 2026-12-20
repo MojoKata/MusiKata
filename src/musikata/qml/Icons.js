@@ -155,6 +155,8 @@ const STROKE = {
     resize: "M4.5 15.5L15.5 4.5M10 4.5H15.5V10M4.5 10V15.5H10",
 }
 const FILL = {
+    // this computer's own choice in a sync problem's panel (R20.23, L40): a map pin, a hole in it
+    here: "M10 18C7.4 14.2 4 11.6 4 7.9A6 6 0 0 1 16 7.9C16 11.6 12.6 14.2 10 18Z" + ellipse(10, 7.8, 2.1, 2.1),
     pinTop: PIN_HEAD,
     pinSpaces: SPACES,
     pinTopSpaces: PIN_HEAD_MOVED + SPACES,

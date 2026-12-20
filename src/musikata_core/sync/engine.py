@@ -1841,6 +1841,24 @@ class Engine:
 
         self._later(go)
 
+    def holds(self, songs: Iterable[tuple[str, str | None]]) -> list[Row]:
+        """Those of `songs` (path and hash) this copy holds, as its record has them, each with its
+        whole hash: what Keep them sends back, and Send to every computer (R20.16, R20.14). Any
+        thread but the sync thread: their files are read."""
+        with self._rlock:
+            r = self.replica
+            rows = dict(r.record.rows) if r is not None and r.record is not None else {}
+        wanted = {h for _, h in songs if h is not None}
+        root = self._root.root if isinstance(self._root, RootFolder) else ""
+        found = [x for x in rows.values() if x.ident in wanted]
+        return [x if x.sha256 else replace(x, sha256=_whole(root, x.path)) for x in found]
+
+    def renames(self, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
+        """Rename everywhere (R20.17): each of `paths` to the name every copy can make, and the
+        hash of each, from the library as the latest batch worked it out."""
+        with self._rlock:
+            return self.replica.renames(paths) if self.replica is not None else ({}, {})
+
     def stopped_playing(self, path: str) -> None:
         """A song stopped playing (A8.17): its changes set aside tried again."""
 

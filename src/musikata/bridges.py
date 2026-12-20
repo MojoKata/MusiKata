@@ -747,14 +747,24 @@ class Library(QObject):
         r = self._index.read().execute("SELECT id FROM song WHERE path = ?", (path,)).fetchone()
         if r is None:
             return
+        self._to_folder(path.rpartition("/")[0])
+        self._folders.property("model").select_file(path, int(r[0]))
+        self._go("folders", "")
+
+    @Slot(str)
+    def showFolder(self, folder: str) -> None:  # noqa: N802
+        """A folder shown in Folders, or the nearest above it that is there (a place in a sync
+        problem's panel, R20.23), Back returning as from `showFile`."""
+        self._to_folder(folder)
+        self._go("folders", "")
+
+    def _to_folder(self, folder: str) -> None:
         self.leaving.emit()
         self._history.clear()
         for model in self._lists.values():
             if model.searching():
                 model.set_search("")
-        self._folders.go_to(path.rpartition("/")[0])
-        self._folders.property("model").select_file(path, int(r[0]))
-        self._go("folders", "")
+        self._folders.go_to(folder)
 
     @Slot(str)
     def searchSongs(self, text: str) -> None:  # noqa: N802

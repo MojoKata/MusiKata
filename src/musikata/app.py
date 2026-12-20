@@ -121,6 +121,7 @@ from .scaling import Zoom
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .sync import EngineLike, Sync, blocked_text, engine_maker, holds_cluster, tray_state
+from .syncpanel import SyncPanel
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .titlebar import TitleBar
@@ -380,6 +381,7 @@ class Shell:
     navigation: Navigation | None = None  # Back and Forward (R6.11), the engine's too
     sync: Sync | None = None  # Settings › Sync and the card's sync icon (A8.19), and the engine
 
+    sync_panel: SyncPanel | None = None  # a sync problem's panel (R20.23), the engine's too
     anchor: QWindow | None = None  # Windows' media controls' window while it is released
 
     def unwatch(self, keep_watches: bool = False) -> None:
@@ -458,6 +460,7 @@ class Shell:
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
             self.mini, self.equalizer, self.app_log, self.prefs, self.covers_online,
             self.tags_online, self.identify, self.find_lyrics, self.album_lyrics, self.updates,
+            self.sync_panel,
         )  # fmt: skip
         if self.anchor is not None:  # pragma: no cover - Windows' only
             self.anchor.destroy()
@@ -498,6 +501,7 @@ def close_bridges(
     find_lyrics: FindLyrics | None = None,
     album_lyrics: AlbumLyrics | None = None,
     updates: Updates | None = None,
+    sync_panel: SyncPanel | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colors' thread
@@ -539,6 +543,8 @@ def close_bridges(
             found_lyrics.shut()
     if updates is not None:
         updates.shut()
+    if sync_panel is not None:
+        sync_panel.close()  # a choice being saved waited for
     if genres is not None:
         genres.shut()
     if names is not None:
@@ -848,6 +854,12 @@ def load(
     sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip,
                    journal, live, clock, index)  # fmt: skip
     follow_sync(sync, library, player, changes)
+    # a sync problem's panel (R20.23), docked where the other two are
+    sync_panel = SyncPanel(
+        root, library.property("attention"), index.read, sync, changes, writing, art.to_trash,
+        others=(edit, problems_panel), library=library, saved=library.saved, moved=library.rescan,
+        available=lambda: bool(library.property("available")), parent=engine,
+    )  # fmt: skip
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom, playing_covers,
                            sync)  # fmt: skip
@@ -876,6 +888,7 @@ def load(
             "genres": genre_tools,
             "attention": needs,
             "problems": problems_panel,
+            "syncPanel": sync_panel,
             "names": names,
             "copies": copies,
             "encodings": fix,
@@ -929,7 +942,8 @@ def load(
                       tints=tints, lyrics=words, mini=mini, equalizer=panel,
                       app_log=app_log, prefs=prefs, covers_online=covers_online,
                       tags_online=tags_online, identify=identify, find_lyrics=find_lyrics,
-                      album_lyrics=album_lyrics, updates=updates)  # fmt: skip
+                      album_lyrics=album_lyrics, updates=updates,
+                      sync_panel=sync_panel)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     zoom.scaled.connect(title_bar.rescaled)  # macOS's buttons' room in the content's pixels
@@ -945,7 +959,7 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
-        zoom, title_bar, about, shortcuts, navigation, sync,
+        zoom, title_bar, about, shortcuts, navigation, sync, sync_panel,
     )  # fmt: skip
 
 

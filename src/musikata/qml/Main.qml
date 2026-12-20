@@ -92,6 +92,7 @@ Window {
     required property var genres
     required property var attention
     required property var problems  // the Problems panel (musikata.problems, R2.8.1)
+    required property var syncPanel  // a sync problem's panel (musikata.syncpanel, R20.23)
     required property var names
     required property var copies
     required property var encodings
@@ -271,7 +272,7 @@ Window {
             enabled: !win.modal  // nothing behind a dialog takes a click
             id: dock
             anchors { right: parent.right; top: parent.top; bottom: bar.top }
-            width: win.history.opened || win.edit.opened || win.problems.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
+            width: win.history.opened || win.edit.opened || win.problems.opened || win.syncPanel.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
             EditTagsPanel {
                 objectName: "editPanel"
                 anchors.fill: parent
@@ -289,6 +290,16 @@ Window {
                 visible: win.problems.opened && !win.edit.opened && !win.history.opened
                 focus: visible
                 problems: win.problems
+                writeNote: win.library.writeNote
+                topRoom: win.titleBar !== null && windowButtons.shown ? win.titleBar.room : 0
+            }
+            SyncPanel {  // a sync problem's (R20.23), one of the three at a time
+                objectName: "syncPanel"
+                previews: win.player.previewPlayers  // R7.11
+                anchors.fill: parent
+                visible: win.syncPanel.opened && !win.problems.opened && !win.edit.opened && !win.history.opened
+                focus: visible
+                sync: win.syncPanel
                 writeNote: win.library.writeNote
                 topRoom: win.titleBar !== null && windowButtons.shown ? win.titleBar.room : 0
             }

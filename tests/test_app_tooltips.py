@@ -80,6 +80,7 @@ NO_TIP = {
         "ArtistTile.qml:tile",
         "AttentionView.qml:attentionSong",  # a song under a problem's heading (L09)
         "AttentionView.qml:syncRow",  # a problem of Sync's (L40)
+        "SyncPanel.qml:syncChoice",  # a choice of its panel, a radio or a checkbox row (L42)
         "GenreTile.qml:tile",
         "PlaylistRow.qml:row",
         "TagField.qml:item",  # a suggestion of a list under a text box
