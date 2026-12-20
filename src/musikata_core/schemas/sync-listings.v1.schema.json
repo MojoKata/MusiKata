@@ -64,10 +64,11 @@
         },
         "rows": {
           "type": "array",
-          "minItems": 2,
+          "minItems": 1,
           "items": {
             "$ref": "#/$defs/row"
-          }
+          },
+          "description": "A row per value; a file missing on a computer, and one only this copy holds, have one"
         },
         "trashed": {
           "type": "boolean"
@@ -77,7 +78,24 @@
         "id",
         "field",
         "rows"
-      ]
+      ],
+      "if": {
+        "properties": {
+          "field": {
+            "enum": [
+              "missing",
+              "alone"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "rows": {
+            "minItems": 2
+          }
+        }
+      }
     },
     "row": {
       "type": "object",
