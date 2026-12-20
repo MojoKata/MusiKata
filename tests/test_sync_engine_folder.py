@@ -18,7 +18,6 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-import jsonschema
 import pytest
 from fakes import root_json, wav
 from test_sync_engine import (  # noqa: F401 (fixtures)
@@ -367,9 +366,6 @@ def test_a_playlist_written_before_a_crash_is_taken_as_syncs_at_the_next_start(
     before = reader(key)
     reader.wrote([key])
     doc = json.loads(json.dumps(apply.batch_doc([], IDS["Studio"], 0, [(scope, key, value)])))
-    schema = os.path.join(os.path.dirname(store.__file__), "..", "schemas")
-    with open(os.path.join(schema, "sync-batch.v1.schema.json"), encoding="utf-8") as f:
-        jsonschema.validate(doc, json.load(f))
     batch = apply.batch_of(doc)
     assert batch.values == ((scope, key, value),)
 

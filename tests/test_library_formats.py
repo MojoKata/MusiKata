@@ -308,6 +308,13 @@ def test_batch_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_re
     assert folder.save_batch(doc)
     with open(folder.batch_path, encoding="utf-8") as f:
         jsonschema.validate(json.load(f), schema)
+    values = [
+        ("list", "Lists/Mix.m3u8", [["a/b.flac", None]]),
+        ("rule", "Best.m3u8", {"rating": 4}),
+    ]
+    jsonschema.validate(apply.batch_doc(batch.steps, batch.computer, 0, values), schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(doc | {"values": [["setting", "a.b", 1]]}, schema)
 
 
 def test_trashed_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
