@@ -627,9 +627,9 @@ def test_a_founder_with_entries_before_the_newcomer_is_filled_once_it_has_them()
     assert w.disk(1) == w.disk(0) and w.disk(1)[A][1]["year"] == 1910
 
 
-def test_a_newcomers_own_files_are_held_where_they_differ_and_kept_where_only_it_has_them():
+def test_a_newcomers_own_files_are_held_where_they_differ_and_sent_where_only_it_has_them():
     """record.plan (A8.12): a file at a path the library holds otherwise is held for the
-    comparison; two of the library's names one name here held; one only here left as it is."""
+    comparison; two of the library's names one name here held; one only here sent (R20.22)."""
     files = {**SONGS, "x/Twin.flac": song_file("twin"), "x/twin.flac": song_file("twin 2")}
     w = World(2, 27)
     w.found(0, files)
@@ -639,7 +639,7 @@ def test_a_newcomers_own_files_are_held_where_they_differ_and_kept_where_only_it
     r = w.copy(1).replica
     held = w.copy(1).plans[0].held
     assert {h.how for h in held} >= {"tags", "name"}
-    assert r.shown().alone == ("Mine.flac",)
+    assert r.shown().alone == () and "Mine.flac" in w.copy(0).disk.files
     assert any(c.reason == asides.LISTING for c in r.aside.changes.values())
 
 

@@ -183,7 +183,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # mockup draws it. L09 is Needs attention (R2.8) under All, each problem a heading with its songs,
 # Signal Fires' exact copy selected under both of its problems, the selection bar over it and the
 # Problems panel on it, as its mockup draws it. L40 is its Sync
-# group on Laptop (R20.23), eight problems under the Sync chip, and its section under All. L36 is
+# group on Laptop (R20.23), eight problems under the Sync chip, and its section under All.
+# L41 is two libraries made one (R20.22): what differs, and the row over it all. L36 is
 # Needs attention under Albums (#155 item 8):
 # under each album whose songs differ, each song's own values for the fields it differs in, those
 # most of the album doesn't share in amber, the heading's album a link, Spring Tide selected, its
@@ -631,6 +632,26 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         )
     ),  # fmt: skip
     (
+        "L41-attention-differs",
+        {
+            "view": "attention",
+            "attention": "sync",
+            "sync": "L41",
+            "syncRow": "Laptop differ",
+            "syncPanel": True,
+        },
+    ),
+    (
+        "L41-attention-differs-title",
+        {
+            "view": "attention",
+            "attention": "sync",
+            "sync": "L41",
+            "syncRow": "Title differs",
+            "syncPanel": True,
+        },
+    ),
+    (
         "L40-attention-sync-all",
         {"view": "attention", "attention": "all", "sync": "L40"},
     ),  # its section
@@ -1001,7 +1022,7 @@ class Tour(QObject):
         if self.sync is not None and "view" in step:  # before Settings opens on its page
             toured, name, question = sync_shown(step.get("sync"), self.sync.now())
             self.sync.go(toured, name, question, **sync_going(step.get("sync")))
-            if self.library is not None and step.get("sync") in ("L40", "L42"):
+            if self.library is not None and step.get("sync") in ("L40", "L41", "L42"):
                 self.library.property("attention").show_sync(
                     str(step.get("syncRow", "")), bool(step.get("syncPanel"))
                 )
@@ -1506,7 +1527,7 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
 
     if isinstance(screen, str) and screen.startswith("X10"):
         return _first_pair(screen), "Studio-PC", ""
-    if screen in ("L40", "L42"):
+    if screen in ("L40", "L41", "L42"):
         return _listing(now, str(screen)), "Laptop", ""
     if screen in ("S06-shared", "L39"):
         return _syncing(screen, now), "Den-PC" if screen == "S06-shared" else "Studio-PC", ""
@@ -1749,6 +1770,25 @@ def _listing(now: Any, screen: str = "L40") -> sync_engine.State:
         ),
         holds=(apply.Hold(laptop, removed, (), ((laptop, 6),), ms - 6 * 60_000).listing,),
     )
+    if screen == "L41":  # two libraries made one (R20.22): what differs, and the row over it
+        where = ("03 - Small Hours", "05 - Undertow", "06 - Parallax", "07 - Lowlight")
+
+        def apart(i: int, name: str, path: str, theirs: Any, mine: Any) -> listings.Listing:
+            x = made(i, name, path, (theirs, desktop), (mine, laptop))
+            song = ((x.songs[0][0], "0" * 64),)  # one song, whichever field of it
+            rows = tuple(replace(row, landed=False, songs=song) for row in x.rows)
+            return replace(x, rows=rows, songs=song)
+
+        here = f"Lumen Drift/{neap}.flac"
+        folder = replace(folder, holds=(), kept=(
+            apart(1, "title", neap, "Neap Tide", "Neap tide"),
+            apart(2, "albumartist", neap, "Lumen Drift", "lumen drift"),
+            apart(3, "place", neap, here, "Lumen Drift/Neap tide.flac"),
+            apart(4, "rating", glass + where[0], 4, 5),
+            apart(5, "year", glass + where[1], 2019, 2018),
+            apart(6, "genres", glass + where[2], ["Electronic"], ["Ambient"]),
+            apart(7, "cover", glass + where[3], "a" * 64, None),
+        ))  # fmt: skip
     if screen == "L42":  # its other panels' rows
         places = (glass + "07 - Lowlight", glass + "06 - Parallax", glass + "09 - Breakers")
         rating = made(9, "rating", places[0], (3, desktop), (5, laptop))

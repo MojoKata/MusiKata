@@ -758,17 +758,25 @@ class AttentionModel(QAbstractListModel):
         at = ids.index(listing)
         return next(iter(ids[at + 1 :] or ids[:at][-1:]), "")
 
-    def settled(self, listing: str) -> None:
-        """A listing chosen on here: gone from the grid at once, sync taking it off its own list
-        with its next batch. One still listed a minute later shows again."""
-        self._settled.add(listing)
-        self._read_sync()
-        QTimer.singleShot(SETTLED_MS, self, lambda: self._still(listing))
+    def next_sync_but(self, gone: Collection[str]) -> str:
+        """The grid's first row that is none of `gone`; "" for none."""
+        return next((r.id for r in self._sync_shown if r.id not in gone), "")
 
-    def _still(self, listing: str) -> None:
-        if listing in self._settled:
-            self._settled.discard(listing)
+    def settled(self, *listings: str) -> None:
+        """Listings chosen on here: gone from the grid at once, sync taking them off its own list
+        with its next batch. One still listed a minute later shows again."""
+        self._settled |= set(listings)
+        self._read_sync()
+        QTimer.singleShot(SETTLED_MS, self, lambda: self._still(listings))
+
+    def _still(self, listings: Sequence[str]) -> None:
+        if self._settled & set(listings):
+            self._settled -= set(listings)
             self._read_sync()
+
+    def listed(self) -> list[Listing]:
+        """Every listing still waiting for a choice."""
+        return [x for x in self._listed[0] if x.id not in self._settled]
 
     def select_sync(self, listing: str) -> None:
         """The row of `listing` selected and brought into view; "" for none."""

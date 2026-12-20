@@ -232,6 +232,11 @@ def choices_of(
     if x.field == listings.ALONE:
         return [Choice(listings.SEND, TEXT, "Send to every computer"),
                 Choice(listings.TRASH, TEXT, "Move to trash", "Here only")]  # fmt: skip
+    if x.field == listings.PAIRING:
+        rows = [(r, who.get(r.value, Who(syncrows.UNKNOWN, 0, len(who)))) for r in x.rows]
+        found = [Choice(r.value, TEXT, f"{w.name}'s", "For every song still listed",
+                        ((w.name, w.color),), w.this) for r, w in rows]  # fmt: skip
+        return sorted(found, key=lambda c: (not c.pin, c.text))
     if kind == APPLY:
         return [Choice(RETRY, TEXT, "Retry", "Tried again after each scan and at each start too")]
     if kind == NAMED:
@@ -282,6 +287,9 @@ def note_of(x: Listing) -> str:
         )
     if several(x):
         return "A file left unchecked goes to the trash on every computer."
+    if x.field == listings.PAIRING:
+        return (f"Either settles the {plural(len(x.songs), 'song')} still listed, every field "
+                "that differs.")  # fmt: skip
     return ""
 
 
@@ -298,6 +306,8 @@ def described(x: Listing, choice: Choice, kept: int, title: str, who: Mapping[st
     what = title or plural(n, "song")
     computers = syncrows.computers_of(x, who)
     name = who[computers[0]].name if computers and computers[0] in who else "another computer"
+    if x.field == listings.PAIRING:
+        return f"Kept {choice.text} for {plural(n, 'song')} that differed"
     if kind == REMOVED:
         songs = plural(n, "song")
         return (f"Kept {songs} {name} removed" if choice.value == apply.KEEP
@@ -315,7 +325,7 @@ def described(x: Listing, choice: Choice, kept: int, title: str, who: Mapping[st
     if kind == TRASHED:
         return (f"Moved {what} to the trash on every computer" if choice.draws == TRASH
                 else f"Kept {what}")  # fmt: skip
-    if kind == MOVED:
+    if kind == MOVED or x.field == merge.PLACE:
         return f"Kept {what} in {choice.text}"
     label = syncrows.label_of(x)
     if choice.draws == COVER:
@@ -650,7 +660,7 @@ class SyncPanel(QObject):
     def songs(self) -> list[str]:
         """The songs of a listing over many, by title (R20.16)."""
         x = self._listing
-        if x is None or len(x.songs) < 2 or kind_of(x) not in (REMOVED, MISSING, NAMED):
+        if x is None or len(x.songs) < 2 or kind_of(x) not in (REMOVED, MISSING, NAMED, DIFFERS):
             return []
         out = []
         for p, _ in x.songs:
@@ -738,6 +748,12 @@ class SyncPanel(QObject):
                 song, value, root, lambda: next(iter(sync.holds([song])), None),
                 record=record, described=said, trash=self._trash,
             )  # fmt: skip
+        if x.field == listings.PAIRING:
+            return choices.choose_all(
+                self._under(x, value), root, self._files.where, self._write, record=record,
+                described=said, trash=self._trash,
+                picture=lambda sha: self._files.picture(sha, x.songs),
+            )  # fmt: skip
         if kind_of(x) == NAMED:
             renamed, idents = self._renamed
             return choices.rename(renamed, idents, root, record=record, described=said)
@@ -746,6 +762,15 @@ class SyncPanel(QObject):
             picture=lambda sha: self._files.picture(sha, x.songs), trash=self._trash,
             kept_here=lambda: sync.holds(x.songs),
         )  # fmt: skip
+
+    def _under(self, x: Listing, computer: str = "") -> list[tuple[Listing, Any]]:
+        """The listings a pairing's row stands over, each with `computer`'s value of it."""
+        pair = {r.value for r in x.rows}
+        out = []
+        for y in self._model.listed():
+            if listings.differs(y) and {c for r in y.rows for c in r.computers} == pair:
+                out.append((y, next((r.value for r in y.rows if computer in r.computers), None)))
+        return out
 
     @Slot(object, object)
     def _on_done(self, out: Outcome[Any], made: tuple[Listing, str]) -> None:
@@ -778,10 +803,12 @@ class SyncPanel(QObject):
             else:
                 self.hide()
             return
-        after = self._model.next_sync(x.id)
+        under = [y.id for y, _ in self._under(x)] if x.field == listings.PAIRING else []
+        after = (self._model.next_sync_but({x.id, *under}) if under
+                 else self._model.next_sync(x.id))  # fmt: skip
         self._model.select_sync(after)
         if kind_of(x) != APPLY:
-            self._model.settled(x.id)
+            self._model.settled(x.id, *under)
         if not after:
             self.hide()
         self.changed.emit()

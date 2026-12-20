@@ -473,3 +473,42 @@ def test_an_ignored_problems_row_is_named_by_its_song_or_what_it_is_about(index,
              for i, k in keys.items()]  # fmt: skip
     made = {r.id: r.title for r in syncrows.page(index.read(), found, WHO).rows}
     assert made == {"a": "Neap Tide", "b": "TT", "c": ""}
+
+
+def apart(field, a, b, *, lid, songs=((GULL, "h"),), key=None):
+    """A listing of two libraries compared (R20.22): neither value landed."""
+    rows_ = tuple(listings.Row(v, (c,), (("log", 1),), 100 - n, songs, False)
+                  for n, (v, c) in enumerate(((a, DESKTOP), (b, LAPTOP))))  # fmt: skip
+    return listings.Listing(lid, field, rows_, tuple(songs), key)
+
+
+@pytest.mark.parametrize(
+    "x, said",
+    [
+        (apart("title", "A", "B", lid="t"), "Title differs between Desktop and Laptop"),
+        (apart("place", "A", "B", lid="p"), "Place differs between Desktop and Laptop"),
+        (apart("cover", "A", None, lid="c"), "Cover differs between Desktop and Laptop"),
+        (apart("outside", ["s", "n"], ["t", "m"], lid="o"),
+         "Other tags differ between Desktop and Laptop"),
+        (apart("outside", ["s", None], ["t", None], lid="f"),
+         "File differs between Desktop and Laptop"),
+        (apart("list", [], [["a", "h"]], lid="l", songs=(), key="P/Road.m3u8"),
+         "Playlist differs between Desktop and Laptop"),
+    ],
+)  # fmt: skip
+def test_what_two_libraries_hold_otherwise_differs_between_them(x, said):
+    assert kind_of(x) == "differs" and problem_of(x, WHO) == said
+
+
+def test_one_row_stands_first_over_all_that_differs_and_marks_no_song_twice(model):
+    found = [apart("title", "A", "B", lid="t"), apart("rating", 1, 2, lid="r"),
+             apart("title", "C", "D", lid="u", songs=(("LD/TT/02.flac", "h"),))]  # fmt: skip
+    folder = replica.Shown(kept=(*found, listing("year", (1, [LAPTOP]), (2, [DESKTOP]), at=900)))
+    model.set_sync(listed(folder), WHO, True)
+    model.choose("sync")
+    assert grid(model)[0] == "Desktop and Laptop differ · 2 songs" and model.rowCount() == 5
+    page_ = model._sync
+    assert [len(r) for r in page_.about().values()] == [3, 1]  # its own rows: not the one over
+    assert sync_app.look_count(folder) == 5
+    model.chooseKind("differs")
+    assert model.rowCount() == 4
