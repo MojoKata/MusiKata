@@ -229,7 +229,8 @@ def test_the_chips_are_a_word_and_a_count_each_what_they_list_in_their_tooltips(
     assert covered_text(212) == "212 songs" and covered_text(1) == "1 song"
     assert covered_text(0) == ""
     # a kind's chip added to the names and their words is listed with the rest, data alone
-    assert [c["name"] for c in chips] == list(attention_app.CHIP_NAMES)
+    # (Sync's is there while the library is paired: tests/test_app_syncrows.py)
+    assert [c["name"] for c in chips] == [n for n in attention_app.CHIP_NAMES if n != "sync"]
 
 
 def test_the_badges_tooltip_says_problems_across_songs():

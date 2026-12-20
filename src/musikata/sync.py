@@ -79,9 +79,10 @@ from musikata_core.sync import (
     wire,
 )
 from musikata_core.sync import log as logs
+from musikata_core.sync.listings import Listing
 from musikata_core.sync.peers import Presence, Try
 
-from . import models
+from . import models, syncrows
 
 log = logging.getLogger(__name__)
 
@@ -708,10 +709,22 @@ def look_count(folder: replica.Shown | None) -> int:
     the many-deletes holds and the names some copy can't make, each once, the changes listed as
     Couldn't apply, and the songs only this copy holds once compared back in (R20.14: "Only on
     this computer", a row each)."""
-    if folder is None:
-        return 0
-    ids = {x.id for x in (*folder.kept, *folder.holds, *folder.unnamed)}
-    return len(ids) + len(folder.listed) + len(folder.alone)
+    return len(syncrows.listed(folder))
+
+
+def who_of(state: engine.State | None) -> dict[str, syncrows.Who]:
+    """The computers by id, in lower case, as the Sync group's pills show them (R20.23): each
+    member's name, its color (the one set, else its order's) and its place in the cluster; those
+    heard of that are no member by their name."""
+    out = {i: syncrows.Who(name, 0, len(names)) for names in (names_of(state),)
+           for i, name in names.items()}  # fmt: skip
+    if state is None or state.cluster is None:
+        return out
+    colors = {c.lower(): v for c, v in state.colors}
+    for m in state.cluster.members:
+        i = m.computer.lower()
+        out[i] = syncrows.Who(m.name, color_place(colors.get(i, ""), m.order), m.order, m.this)
+    return out
 
 
 def sends_of(folder: replica.Shown | None) -> int:
@@ -1020,6 +1033,7 @@ class Sync(QObject):
     membersChanged = Signal(object)  # noqa: N815  # the cluster's names by id, as they change
     said = Signal(str)  # a short message for the window (R6.7): of a shared folder's claim
     indexMoved = Signal()  # noqa: N815  # the folder took another library id: opened again
+    grouped = Signal(object, object, bool)  # the Sync group's listings, as `group` has them
     _arrived = Signal(object)  # a State, from the sync thread
     _reached = Signal()  # "never reached" cleared, from the sync thread
 
@@ -1055,6 +1069,7 @@ class Sync(QObject):
         self._playing = ""  # the song playing, by its full path ("" for none)
         self._pinned = False  # the card's tooltip shown without the pointer (a tour's L39)
         self._closed = False
+        self.changed.connect(self._regroup)
         self._arrived.connect(self._take, Qt.ConnectionType.QueuedConnection)
         self._reached.connect(self._was_reached, Qt.ConnectionType.QueuedConnection)
         if self._makes():
@@ -1423,6 +1438,18 @@ class Sync(QObject):
         """Whether sync runs in a paired library: the tray's Pause sync / Resume shows (R20.8)."""
         standing = self._standing()
         return self._runs() and standing is not None and standing.paired
+
+    def _regroup(self) -> None:
+        self.grouped.emit(*self.group())
+
+    def group(self) -> tuple[list[Listing], dict[str, syncrows.Who], bool]:
+        """What the Sync group in Needs attention shows (R20.23): the listings, the computers and
+        whether the library is paired (`attention.AttentionModel.set_sync`)."""
+        state, standing = self._state, self._standing()
+        who = who_of(state)
+        this = next((i for i, w in who.items() if w.this), "")
+        found = syncrows.listed(state.folder if state is not None else None, this)
+        return found, who, standing is not None and standing.paired
 
     def member_names(self) -> dict[str, str]:
         """The cluster's computers' display names by id (Change history names them, A8.19)."""

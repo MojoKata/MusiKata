@@ -40,9 +40,9 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 
 from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
+from musikata_core.sync import apply, firewall, listings, pairing, peers, replica, room, session
 from musikata_core.sync import cluster as clusters
 from musikata_core.sync import engine as sync_engine
-from musikata_core.sync import firewall, pairing, peers, replica, room, session
 
 from . import layout
 from .about import About
@@ -171,7 +171,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open, as its
 # mockup draws it. L09 is Needs attention (R2.8) under All, each problem a heading with its songs,
 # Signal Fires' exact copy selected under both of its problems, the selection bar over it and the
-# Problems panel on it, as its mockup draws it. L36 is Needs attention under Albums (#155 item 8):
+# Problems panel on it, as its mockup draws it. L40 is its Sync
+# group on Laptop (R20.23), eight problems under the Sync chip, and its section under All. L36 is
+# Needs attention under Albums (#155 item 8):
 # under each album whose songs differ, each song's own values for the fields it differs in, those
 # most of the album doesn't share in amber, the heading's album a link, Spring Tide selected, its
 # ▶ at its row's end. L14 has no mockup: Move to trash's question (R2.11)
@@ -583,6 +585,14 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     (
+        "L40-attention-sync",
+        {"view": "attention", "attention": "sync", "sync": "L40", "syncRow": "Neap Tide"},
+    ),
+    (
+        "L40-attention-sync-all",
+        {"view": "attention", "attention": "all", "sync": "L40"},
+    ),  # its section
+    (
         "L36-attention-values",
         {
             "view": "attention",
@@ -938,6 +948,8 @@ class Tour(QObject):
         if self.sync is not None and "view" in step:  # before Settings opens on its page
             toured, name, question = sync_shown(step.get("sync"), self.sync.now())
             self.sync.go(toured, name, question, **sync_going(step.get("sync")))
+            if self.library is not None and step.get("sync") == "L40":
+                self.library.property("attention").show_sync(str(step.get("syncRow", "")))
         if (
             self.first is not None
             and self._first_sync is not None
@@ -1439,6 +1451,8 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
 
     if isinstance(screen, str) and screen.startswith("X10"):
         return _first_pair(screen), "Studio-PC", ""
+    if screen == "L40":
+        return _listing(now), "Laptop", ""
     if screen in ("S06-shared", "L39"):
         return _syncing(screen, now), "Den-PC" if screen == "S06-shared" else "Studio-PC", ""
     if screen not in ("S06", "S09", "S10", "S11", "S12", "X09"):
@@ -1630,6 +1644,46 @@ def _syncing(screen: str, now: Any) -> sync_engine.State:
         snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
         cluster=sync_engine.Standing(True, members), folder=folder, doing=doing,
         claimed_by=claimed,
+    )  # fmt: skip
+
+
+def _listing(now: Any) -> sync_engine.State:
+    """L40's Laptop: synced with Desktop and Media-PC, eight problems listed (R20.23)."""
+    ms = round(now.timestamp() * 1000)
+    desktop, laptop, media = (_SYNC_IDS[n] for n in ("Desktop", "Laptop", "Media-PC"))
+
+    def made(i: int, name: str, where: str, *rows: tuple[Any, str]) -> listings.Listing:
+        songs = ((f"Lumen Drift/{where}.flac", f"{i:064x}"),)
+        at = ms - i * 60_000
+        return listings.Listing(f"{i:064x}", name, tuple(
+            listings.Row(value, (computer,), ((computer, i),), at - n, songs, n == 0)
+            for n, (value, computer) in enumerate(rows)
+        ), songs)  # fmt: skip
+
+    neap, glass = "Tide Tables/01 - Neap Tide", "2019 - Glass Harbor/"
+    removed = tuple((f"Removed/{i:04}.flac", f"{i:064x}") for i in range(1204))
+    folder = replica.Shown(
+        tuple(replica.Line(c, True) for c in (desktop, media)),
+        kept=(
+            made(1, "year", glass + "03 - Small Hours", (2019, desktop), (2018, laptop)),
+            made(2, "files", glass + "02 - Glass Harbor", ("", desktop), ("", laptop)),
+            made(3, "place", glass + "01 - Tidewater", ("a", desktop), ("b", laptop)),
+            made(4, "trash", glass + "05 - Undertow", ("tags", laptop), ("trash", desktop)),
+            made(5, "missing", glass + "04 - Signal Fires", ("missing", desktop)),
+            made(7, "genres", neap, (["Ambient"], desktop), (["Drone"], laptop)),
+            made(8, "year", neap, (2021, desktop), (2022, laptop), (2020, media)),
+        ),
+        holds=(apply.Hold(laptop, removed, (), ((laptop, 6),), ms - 6 * 60_000).listing,),
+    )
+    members = tuple(_member(n, i, "Laptop")
+                    for i, n in enumerate(("Desktop", "Laptop", "Media-PC"), 1))  # fmt: skip
+    copies = tuple(_copy(n, now, presence=peers.Presence.ONLINE) for n in ("Desktop", "Media-PC"))
+    port = peers.Port(peers.PortState.LISTENING, peers.PORT)
+    snapshot = peers.Snapshot(True, port, f"This computer: 192.168.1.41:{peers.PORT}", False,
+                              copies, (), (), None, True)  # fmt: skip
+    return sync_engine.State(
+        snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
+        cluster=sync_engine.Standing(True, members), folder=folder, doing=replica.SYNCED,
     )  # fmt: skip
 
 
