@@ -313,6 +313,21 @@ def _row_json(r: Row) -> dict[str, Any]:
     return out | dict(r.extra)
 
 
+def to_json(x: Listing) -> dict[str, Any]:
+    """One listing as `listings.json` writes it, and a choice's history entry keeps it."""
+    item: dict[str, Any] = {"id": x.id, "field": x.field}
+    if x.key is not None:
+        item["key"] = x.key
+    if x.songs:
+        item["songs"] = [_song_json(s) for s in x.songs]
+    if x.ahead:
+        item["ahead"] = True
+    if x.trashed:
+        item["trashed"] = True
+    item["rows"] = [_row_json(r) for r in x.rows]
+    return item | dict(x.extra)
+
+
 def to_file(
     listings: Sequence[Listing],
     extra: Mapping[str, Any] | None = None,
@@ -320,19 +335,7 @@ def to_file(
 ) -> dict[str, Any]:
     """`listings.json`'s content: the listings, then those this version couldn't read as they
     were (`unread`), and the fields of the file kept as read."""
-    items = []
-    for x in listings:
-        item: dict[str, Any] = {"id": x.id, "field": x.field}
-        if x.key is not None:
-            item["key"] = x.key
-        if x.songs:
-            item["songs"] = [_song_json(s) for s in x.songs]
-        if x.ahead:
-            item["ahead"] = True
-        if x.trashed:
-            item["trashed"] = True
-        item["rows"] = [_row_json(r) for r in x.rows]
-        items.append(item | dict(x.extra))
+    items = [to_json(x) for x in listings]
     return {"format": FORMAT, **dict(extra or {}), "listings": items + list(unread)}
 
 
@@ -412,6 +415,14 @@ def _listing_of(v: Any) -> Listing:
     extra = {k: x for k, x in v.items() if k not in _LISTING}
     trashed = v.get("trashed") is True
     return Listing(lid, name, rows, songs, key, v.get("ahead") is True, extra, trashed)
+
+
+def from_json(v: Any) -> Listing | None:
+    """`to_json` read back; None for one that isn't a listing."""
+    try:
+        return _listing_of(v)
+    except _Wrong:
+        return None
 
 
 def from_file(data: Mapping[str, Any] | None) -> Kept:

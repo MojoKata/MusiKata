@@ -32,6 +32,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from musikata_core import art, db, history, organize, ratings, rootfiles, scanner, settings, watch
 from musikata_core.clock import Clock
 from musikata_core.history import Lost, Plan, Recording, Row
+from musikata_core.sync import choices
 from musikata_core.sync import journal as sync_journal
 from musikata_core.tags import Job, Outcome, Written
 from musikata_core.tags import save as save_tags
@@ -77,7 +78,7 @@ ACTIONS = {history.ACTION: "Edited tags", history.UNDO: "Undo", RATE: "Rated son
            INFER: "Tags from paths", ORGANIZE: "Organize files",
            TRASH: "Moved to the trash", LYRICS: "Lyrics",
            LOOKUP: "Tags looked up", IDENTIFY: "Identified by sound",
-           RENAME: "Renamed files"}  # fmt: skip  # an entry
+           RENAME: "Renamed files", choices.ACTION: "Settled"}  # fmt: skip  # an entry
 # with no description, by its action
 
 
@@ -414,6 +415,7 @@ class ChangeHistory(QObject):
         self._busy = False  # an undo is planned or written
         self._plan: Plan | None = None  # waiting on the question's answer
         self._adding = False  # the question is R20.16's (X12), not R4.9.1's
+        self._taking: Recording | None = None  # the Undo of a choice, which logs it (R20.23)
         self._question: dict[str, object] = {}
         self._message: dict[str, object] = {}
         self._offered: Callable[[], object] | None = None  # the message's own Undo (`offer`)
@@ -616,6 +618,7 @@ class ChangeHistory(QObject):
         self._busy = self._loading = True
         self.changed.emit()
         root, folder, look = self._root, self._folder, self._look
+        self._taking = None
 
         def job() -> None:
             entry = history.read(folder, name)
@@ -625,7 +628,13 @@ class ChangeHistory(QObject):
             find = history.finder(self._index.read())
             if entry.from_:  # a received batch: its senders' names, for R20.16's question
                 self._senders = history.computer_names(self._musikata, entry.from_)
-            self._planned.emit(history.plan(entry, root, find, which, look or history.current))
+            planned = history.plan(entry, root, find, which, look or history.current)
+            if entry.settle is not None and len(planned.files) == len(entry.files):
+                # a choice on one of sync's listings, undone whole: taken back with it (R20.23)
+                record = self.recording(name)
+                journal = self.journal if isinstance(self.journal, sync_journal.Journal) else None
+                self._taking = record if choices.undoing(entry, journal, record) else None
+            self._planned.emit(planned)
 
         self._submit(job)
 
@@ -635,6 +644,7 @@ class ChangeHistory(QObject):
             not isinstance(planned, str)
             and planned.files
             and (len(planned.in_trash) + len(planned.deleted) == len(planned.files))
+            and self._taking is None
         ):  # files moved to the trash (R2.11) or deleted (R2.12) alone: nothing to undo
             planned = gone_text(len(planned.in_trash), len(planned.deleted))
         if isinstance(planned, str):
@@ -686,7 +696,7 @@ class ChangeHistory(QObject):
 
     def _write(self, planned: Plan, overwrite: bool) -> None:
         root = self._root
-        record = self.recording(planned.entry.name)
+        record, takes_back = self._taking or self.recording(planned.entry.name), bool(self._taking)
         tags_settings = self._settings
         skipped = 0 if overwrite else len(planned.changed)
         what = planned.entry.description or ACTIONS.get(planned.entry.action, "the change")
@@ -703,6 +713,8 @@ class ChangeHistory(QObject):
 
         plays, follow, trash = self.plays, self.follow, self.kept(self._trash)
         in_trash, deleted = len(planned.in_trash), len(planned.deleted)
+        if takes_back:  # sync brings back the files the choice sent there (A8.14)
+            in_trash = 0
 
         def job() -> None:
             out = history.undo(planned, root, overwrite, write, record, trash=trash, plays=plays)

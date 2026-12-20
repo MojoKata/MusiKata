@@ -36,9 +36,38 @@
       },
       "description": "A batch received from other copies (action \"received\", R20.16, A3.5): the ids of the computers it came from"
     },
+    "settle": {
+      "type": "object",
+      "description": "A choice on one of sync's listings, or its Undo (R20.23, A8.11): the listing as listings.json holds it, the value chosen, the songs chosen for when they aren't the listing's, and whether it is the Undo",
+      "properties": {
+        "listing": {
+          "type": "object",
+          "required": [
+            "id",
+            "field",
+            "rows"
+          ]
+        },
+        "value": {},
+        "songs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "undo": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "listing",
+        "value"
+      ]
+    },
     "files": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "properties": {
@@ -233,5 +262,19 @@
     "computer",
     "action",
     "files"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "settle"
+      ]
+    },
+    {
+      "properties": {
+        "files": {
+          "minItems": 1
+        }
+      }
+    }
   ]
 }

@@ -76,7 +76,7 @@ from musikata_core.organize import Moved, Trashed
 from musikata_core.sync import apply
 from musikata_core.sync import log as logs
 from musikata_core.sync import record as records
-from musikata_core.sync.merge import canonical, nfc
+from musikata_core.sync.merge import FILES, TRASH, canonical, nfc
 from musikata_core.sync.record import Row
 from musikata_core.tags import EXTENSIONS, Picture, TagReadError, Tags, Written, compose
 from musikata_core.tags import pictures as read_pictures
@@ -84,6 +84,7 @@ from musikata_core.tags.read import read_whole
 
 log = logging.getLogger(__name__)
 
+JUDGED = frozenset({TRASH, FILES})  # the listings whose choice sends files to the trash itself
 PART = "part"  # the field marking an entry one of a save's several: [its place, their count]
 ENVELOPE = 1 << 20  # bytes an entry's envelope may take (its `seen` of many logs among them)
 SPLIT_AT = logs.MAX_ENTRY - ENVELOPE  # bytes of changes one entry of a save holds at most
@@ -92,6 +93,7 @@ SPLIT_AT = logs.MAX_ENTRY - ENVELOPE  # bytes of changes one entry of a save hol
 ORDER = (
     logs.MOVE, logs.REPLACE, logs.OUTSIDE, logs.TAGS, logs.RATING, logs.FILE, logs.PLAYLIST,
     logs.RULE, logs.SETTINGS, logs.EXCLUDE, logs.INCLUDE, logs.DISMISS, logs.RESTORE, logs.TRASH,
+    logs.SETTLE, logs.UNSETTLE,  # a choice after what it wrote, its Undo after what that put back
 )  # fmt: skip
 
 
@@ -100,12 +102,14 @@ class Wrote:
     """One change MusiKata made, as an entry holds it: its kind and its change (A8.10's shape of
     that kind); for a playlist's file, the list (`lines`) or rule (`rule`) the record keeps of it,
     as the scan reads them (A8.12), when the change doesn't say them itself (a new playlist's
-    `file`)."""
+    `file`); for a choice, the files it sent to the trash (`gone`), which its change says by its
+    listing's songs."""
 
     kind: str
     change: Mapping[str, Any]
     lines: tuple[tuple[str, str | None], ...] | None = None
     rule: Any = None
+    gone: tuple[str, ...] = ()
 
 
 # ---------- what a save wrote
@@ -481,6 +485,9 @@ def describe(kind: str, changes: Sequence[Mapping[str, Any]]) -> str:
         verb = "Excluded" if kind == logs.EXCLUDE else "Included again"
         return f"{verb}: " + ", ".join(str(c.get("path")) for c in changes[:3]) + (
             " and more" if changes[3:] else "")  # fmt: skip
+    if kind in (logs.SETTLE, logs.UNSETTLE):
+        verb = "Settled" if kind == logs.SETTLE else "Listed again"
+        return f"{verb}: " + ", ".join(str(c.get("field")) for c in changes[:3])
     verb = "Dismissed" if kind == logs.DISMISS else "Restored"
     return f"{verb}: {_plural(n, 'entry')}".replace("entrys", "entries")
 
@@ -563,6 +570,7 @@ def _touched(wrote: Iterable[Wrote]) -> list[str]:
         elif w.kind in (logs.TAGS, logs.FILE, logs.REPLACE, logs.OUTSIDE, logs.TRASH,
                         logs.PLAYLIST, logs.RULE):  # fmt: skip
             out[str(c["path"])] = None
+        out |= dict.fromkeys(w.gone)
     return list(out)
 
 
@@ -747,18 +755,44 @@ class Journal:
         root: str,
         saved: Sequence[object],
         whole: Callable[[str], str | None] = _whole,
+        also: Sequence[Wrote] = (),
     ) -> Logged:
         """A save under `root` ended (tags.Batch's record told it, `history.Recording.finished`):
-        what it wrote (`reported`, a file's whole hash by `whole`) logged. Nothing is worked out
-        while not `logging`."""
-        if not saved or not self.logging:
+        what it wrote (`reported`, a file's whole hash by `whole`) logged, with the choice it was
+        or undid (`also`, `choices`), the last of its parts; the files a choice on a trash or on
+        files at one path sent to the trash are its choice's, not entries of their own. Nothing is
+        worked out while not `logging`."""
+        if not (saved or also) or not self.logging:
             return Logged()
         wrote = reported(root, saved, whole=whole, look=self.rows())
+        if also and also[0].change.get("field") in JUDGED and also[0].kind == logs.SETTLE:
+            gone = tuple(str(w.change["path"]) for w in wrote if w.kind == logs.TRASH)
+            wrote = [w for w in wrote if w.kind != logs.TRASH]
+            also = [replace(also[0], gone=gone), *also[1:]]
         if any(w.kind == logs.MOVE for w in wrote):  # the dismissals its moves carry along
             rec = self.record
             rows = dict(rec.rows) if rec is not None else {}
             wrote += followed(wrote, rows, folder_dismissals(root))
-        return self.log(wrote)
+        return self.log([*wrote, *also])
+
+    def settle_of(self, listing: str) -> tuple[str, int] | None:
+        """The latest choice of the listing `listing` (its id) made in this folder that its log
+        still holds: its log and number, which an Undo of it names; None for none."""
+        with self.lock:
+            on = self._on
+            if on is None:
+                return None
+            own = on.log.own
+            for n in range(on.log.highest(own), on.log.chain(own).base, -1):
+                data = on.keeper.read(own, n)
+                entry = logs.read(data) if data is not None else None
+                if entry is None or entry.kind != logs.SETTLE or not entry.readable:
+                    continue
+                changes = entry.obj.get("changes")
+                if any(isinstance(c, dict) and c.get("listing") == listing
+                       for c in (changes if isinstance(changes, list) else ())):  # fmt: skip
+                    return own, n
+        return None
 
     def log(self, wrote: Sequence[Wrote], most: int = SPLIT_AT) -> Logged:
         """The changes of one save, or one value kept, logged as its entries (`parts`), each made

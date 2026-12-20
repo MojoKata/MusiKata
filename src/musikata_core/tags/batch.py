@@ -160,7 +160,7 @@ class Batch[T]:
         if out.entry is not None and not out.saved and not made and self._record is not None:
             self._record.drop(out.entry)  # no file written: no save to list or undo (A3.5)
             out.entry = None
-        if self._record is not None and out.saved:
+        if self._record is not None and (out.saved or made):
             self._record.finished(out.saved)  # logged once it ends, what it wrote (A8.10)
         log.info(
             "%s: saved %d of %d files%s%s",
