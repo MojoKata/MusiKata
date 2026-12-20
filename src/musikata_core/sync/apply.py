@@ -652,17 +652,24 @@ def describe(steps: Sequence[Step], names: Sequence[str]) -> str:
 
 @dataclass(frozen=True)
 class Batch:
-    """batch.json: the computer that wrote it, when, and its steps."""
+    """batch.json: the computer that wrote it, when, its steps, and the playlists' values it was
+    to write after them (scope, key, value)."""
 
     computer: str
     started: int
     steps: tuple[Step, ...]
+    values: tuple[tuple[str, str, Any], ...] = ()
 
 
-def batch_doc(steps: Sequence[Step], computer: str, now: int) -> dict[str, Any]:
-    """batch.json's content, written before the first step."""
-    return {"format": FORMAT, "computer": computer, "started": logs.iso(now),
-            "steps": [s.to_json() for s in steps]}  # fmt: skip
+def batch_doc(
+    steps: Sequence[Step], computer: str, now: int, values: Iterable[tuple[str, str, Any]] = ()
+) -> dict[str, Any]:
+    """batch.json's content, written before the first step, and again, with the `values`, before
+    the first playlist is written."""
+    out = {"format": FORMAT, "computer": computer, "started": logs.iso(now),
+           "steps": [s.to_json() for s in steps]}  # fmt: skip
+    listed = [list(v) for v in values]
+    return out | {"values": listed} if listed else out
 
 
 class BatchError(ValueError):
@@ -699,7 +706,12 @@ def batch_of(data: Mapping[str, Any]) -> Batch:
         ref = was or now
         song = (ref.path, ref.ident or "") if ref is not None else (v["path"], "")
         out.append(Step(v["kind"], v["path"], song, to, was, now))
-    return Batch(computer, started, tuple(out))
+    values = data.get("values", [])
+    if not isinstance(values, list):
+        raise BatchError("batch.json's values aren't a list")
+    kept = [(v[0], v[1], v[2]) for v in values if isinstance(v, list) and len(v) == 3
+            and v[0] in (merge.LIST, merge.RULE) and isinstance(v[1], str)]  # fmt: skip
+    return Batch(computer, started, tuple(out), tuple(kept))
 
 
 def recover(
@@ -710,6 +722,7 @@ def recover(
     away: Callable[[str], str | None] | None = None,
     respelled: Callable[[str, str], str | None] | None = None,
     spelling: Callable[[str], str | None] | None = None,
+    holds: Callable[[str, str, Any], bool] | None = None,
 ) -> dict[str, Row]:
     """The record's rows once each step `batch` names that the disk shows done (`look(path)`:
     what a path holds now, None when nothing) is taken as sync's (the module's "Crash
@@ -727,7 +740,9 @@ def recover(
     finished, and how the disk spells the folder now, None where it holds the two as two folders)
     has the record's rows under it, the files the batch put there among them, take `to` or keep
     `path` as the disk spells it; a folder the disk spells any other way was renamed by hand since,
-    which recovery leaves for the scan to log."""
+    which recovery leaves for the scan to log. A playlist whose file holds the list or rule the
+    batch was to write (`holds(scope, key, value)`) was written: its row is taken as it is (M2 of
+    the S9 review: else the next scan logged sync's own write as a file replaced)."""
     out = dict(rows)
     known = {nfc(f).casefold(): f for p in rows for f in _folders(p)}  # as this disk showed them
 
@@ -779,6 +794,10 @@ def recover(
         now = respelled(s.path, s.to) if respelled is not None and s.to is not None else None
         if now is not None and s.to is not None and nfc(now) in (s.to, s.path):
             out = renamed_rows(out, *((s.path, s.to) if nfc(now) == s.to else (s.to, s.path)))
+    for scope, key, value in batch.values:
+        row = look(key) if holds is not None and holds(scope, key, value) else None
+        if row is not None:
+            out[key] = row
     return dict(sorted(out.items()))
 
 

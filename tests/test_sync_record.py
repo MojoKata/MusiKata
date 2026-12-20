@@ -23,6 +23,7 @@ import os
 import time
 
 import pytest
+from fakes import root_json
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import LIBRARY, computer_id, digest, log_id, rows_of, song_file
@@ -58,6 +59,12 @@ ME = computer_id(1)
 SONG, OTHER_SONG = "Lumen Drift/Glass Harbor/04 Signal Fires.flac", "Marrow Oak/Kindling.flac"
 COVER = "Lumen Drift/Glass Harbor/cover.jpg"
 LIST = "Playlists/Road Trip.m3u8"
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    root_json(tmp_path)
 
 
 def song(path=SONG, audio="one", *, sha=None, nonsound="n", **fields):

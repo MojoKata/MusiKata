@@ -12,9 +12,16 @@ import re
 
 import jsonschema
 import pytest
+from fakes import root_json
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCHEMAS = os.path.join(ROOT, "src", "musikata_core", "schemas")
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    root_json(tmp_path)
 
 
 def _examples():
@@ -311,6 +318,7 @@ def test_trashed_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_
     schema = _schema("sync-trashed.v1.schema.json")
     example = json.loads(json.dumps(EXAMPLES["sync-trashed.v1.schema.json"]))
     root = str(tmp_path / "Music")
+    root_json(root)
     for f in example["files"]:  # the trash's places, here
         f["trash"] = str(tmp_path / "Trash" / os.path.basename(f["trash"]))
         os.makedirs(os.path.dirname(f["trash"]), exist_ok=True)

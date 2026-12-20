@@ -737,6 +737,8 @@ def outside_parts(f: BinaryIO, size: int, kind: str) -> list[bytes] | None:
     MP4: each atom but the audio (`mdat`), padding and `udta`'s `meta` (the tags), a chunk
     offset table by its count alone (a tag grown moves the audio). WAV and AIFF: each chunk but
     the audio, the ID3 tag and padding; RIFF INFO's items but MusiKata's own."""
+    from mutagen import MutagenError  # an Ogg page's own
+
     try:
         if kind == "flac":
             return _flac_parts(f, size)
@@ -746,7 +748,7 @@ def outside_parts(f: BinaryIO, size: int, kind: str) -> list[bytes] | None:
             return _mp4_parts(f, 0, size, top=True)
         if kind in ("wav", "aiff"):
             return _riff_parts(f, size, kind)
-    except (OSError, ValueError, EOFError) as e:
+    except (OSError, ValueError, EOFError, MutagenError) as e:
         log.debug("a file's layout couldn't be read: %s", e)
         return None
     return []

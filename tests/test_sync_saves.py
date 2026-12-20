@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import pytest
-from fakes import FakeClock, fill
+from fakes import FakeClock, fill, root_json
 from syncsim import LIBRARY, MemoryKeeper, computer_id, log_id
 
 from musikata_core import (
@@ -46,6 +46,12 @@ OWN = log_id(1)
 WHEN = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
 SONG, MP3 = "LD/01.flac", "LD/02.mp3"
 COVER = demo.cover_jpeg(12, 32)
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    root_json(tmp_path)
 
 
 @pytest.fixture(scope="module")
@@ -98,6 +104,7 @@ class Root:
 def lib(made, tmp_path):
     root = tmp_path / "Music"
     (root / "LD").mkdir(parents=True)
+    root_json(root)
     shutil.copyfile(made["flac"], root / SONG)
     shutil.copyfile(made["mp3"], root / MP3)
     (root / "LD" / "cover.jpg").write_bytes(COVER)

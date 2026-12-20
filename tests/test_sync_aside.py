@@ -14,6 +14,7 @@ import errno
 import json
 
 import pytest
+from fakes import root_json
 
 from musikata_core.sync import aside as asides
 from musikata_core.sync import store
@@ -21,6 +22,12 @@ from musikata_core.sync.aside import DAY_MS, Aside, Change
 
 T = 1_765_465_200_000
 S1, S2 = ("A/01.flac", "a" * 64), ("B/02.flac", "b" * 64)
+
+
+@pytest.fixture(autouse=True)
+def rooted(tmp_path):
+    """The music folder of each test is there: sync writes nothing where it isn't."""
+    root_json(tmp_path)
 
 
 def winerror(code, number=errno.EACCES):

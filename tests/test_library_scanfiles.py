@@ -747,3 +747,53 @@ def test_an_index_from_before_it_kept_fingerprints_has_each_worked_out_by_the_ne
     assert (res.changed, res.fingerprinted, res.hashed) == (0, 1, 1)
     assert _files(index) == {"cover.jpg": sha(b"cover")}
     index.close()
+
+
+# ---------- the parts outside the tags and the audio, of files cut short or oddly made
+
+
+def atom(name, body=b"", long=False):
+    """An MP4 atom; `long`, its size in 64 bits."""
+    if long:
+        return (1).to_bytes(4, "big") + name + (16 + len(body)).to_bytes(8, "big") + body
+    return (8 + len(body)).to_bytes(4, "big") + name + body
+
+
+def parts(data, kind):
+    return scanner.outside_parts(io.BytesIO(data), len(data), kind)
+
+
+FLAC_INFO = b"\x00\x00\x00\x02ab"
+
+
+@pytest.mark.parametrize(
+    ("kind", "data", "found"),
+    [
+        ("mp3", b"anything", []),  # its tags and its audio are all of it
+        ("flac", b"not a FLAC", None),
+        ("flac", b"fLaC" + FLAC_INFO, [b"\x00ab"]),  # no block says it is the last
+        ("flac", b"fLaC" + FLAC_INFO + b"\x84\x00\x00\x01x" + b"audio", [b"\x00ab"]),
+        ("flac", b"fLaC\x00\x00\x00\x09ab", None),  # cut short in a block
+        ("opus", b"not an Ogg page at all", None),
+        ("opus", b"", []),
+        ("aac", atom(b"ftyp", b"M4A ", long=True), [b"ftypM4A "]),
+        ("aac", atom(b"ftyp", b"M4A ") + b"\x00\x00\x00\x00mdat" + b"audio", [b"ftypM4A "]),
+        ("aac", atom(b"ftyp", b"M4A ") + b"\x00\x00\x00\x00free" + b"x", [b"ftypM4A "]),
+        ("aac", atom(b"moov", b"\x00\x00\x00\x00trak"), None),  # to the end, but not at the top
+        ("aac", b"\x00\x00\x00\x63ftypM4A ", None),  # an atom past the file's end
+        ("aac", b"\x00\x00\x00\x04ftyp", None),  # one shorter than its own head
+        ("wav", b"RIFF", None),  # cut short in its head
+    ],
+)
+def test_the_parts_outside_the_tags_and_the_audio_of_a_file_cut_short_or_odd(kind, data, found):
+    """A8.12: what can be read is given, and a layout that can't be is None, never a guess: the
+    fingerprint is then the raw bytes', and two copies of one file agree still."""
+    assert parts(data, kind) == found
+
+
+def test_a_file_whose_read_fails_has_no_parts():
+    class Failing(io.BytesIO):
+        def read(self, n=-1):
+            raise OSError("the drive went")
+
+    assert scanner.outside_parts(Failing(b"fLaC"), 4, "flac") is None

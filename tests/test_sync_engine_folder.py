@@ -18,8 +18,9 @@ import shutil
 import sqlite3
 from pathlib import Path
 
+import jsonschema
 import pytest
-from fakes import wav
+from fakes import root_json, wav
 from test_sync_engine import (  # noqa: F401 (fixtures)
     IDS,
     LIB,
@@ -343,11 +344,90 @@ def test_each_value_kept_beside_the_files_is_written_into_its_store(
 
 
 @pytest.mark.realdisk
+@pytest.mark.parametrize(
+    ("scope", "value", "other"),
+    [
+        (merge.LIST, [["a/b.wav", None], ["c.wav", "h"]], [["c.wav", None]]),
+        (merge.RULE, {"rating": 4}, {"rating": 5}),
+    ],
+)
+def test_a_playlist_written_before_a_crash_is_taken_as_syncs_at_the_next_start(
+    tmp_path, scope, value, other
+):
+    """M2 of the S9 review: a crash between a playlist's write and the record left a file the
+    record didn't know, which the next scan logged as replaced by this computer. batch.json names
+    it before it is written; a file that holds anything else is left for the scan."""
+    root = tmp_path / "music"
+    root.mkdir()
+    root_json(root)
+    key, stores = "Lists/Mix.m3u8", folder.Values(str(root))
+    assert not stores.holds(scope, key, value)  # none there
+    stores.write(scope, key, other)
+    reader = folder.Reader(str(root))
+    before = reader(key)
+    reader.wrote([key])
+    doc = json.loads(json.dumps(apply.batch_doc([], IDS["Studio"], 0, [(scope, key, value)])))
+    schema = os.path.join(os.path.dirname(store.__file__), "..", "schemas")
+    with open(os.path.join(schema, "sync-batch.v1.schema.json"), encoding="utf-8") as f:
+        jsonschema.validate(doc, json.load(f))
+    batch = apply.batch_of(doc)
+    assert batch.values == ((scope, key, value),)
+
+    def recovered():
+        return apply.recover(batch, {key: before}, reader, holds=stores.holds)
+
+    assert recovered() == {key: before}  # the crash came first: not written yet
+    stores.write(scope, key, value)
+    reader.wrote([key])
+    after = recovered()[key]
+    assert after.sha256 != before.sha256 and after == reader(key)
+    assert not record.difference({key: after}, {key: reader(key)}).changes  # nothing to log
+
+
+def test_a_batch_names_its_playlists_before_it_writes_one_and_none_when_it_cant(tmp_path):
+    from syncsim import computer_id
+
+    from musikata_core.sync import aside as asides
+    from musikata_core.sync import replica
+
+    said, written = [], []
+
+    class Disk:
+        ok = True
+
+        def save_batch(self, doc):
+            said.append((doc.get("values"), list(written)))
+            return self.ok
+
+    values = {(merge.SETTING, "a.b"): 1, (merge.LIST, "L.m3u8"): [["a.wav", None]]}
+    job = replica.Batch(apply.Plan(), {}, asides.Aside(), {}, (), values, 0, LIB, computer_id(1),
+                        merge.land(merge.Library(), []))  # fmt: skip
+    write = lambda scope, key, value: written.append(key) or []  # noqa: E731
+    done = job.run(Disk(), write)
+    assert said == [([[merge.LIST, "L.m3u8", [["a.wav", None]]]], [])]  # before either is written
+    assert written == ["a.b", "L.m3u8"] and set(done.values) == set(values)
+    written.clear()
+    Disk.ok = False
+    assert set(job.run(Disk(), write).values) == {(merge.SETTING, "a.b")} and written == ["a.b"]
+
+
+@pytest.mark.parametrize("values", [3, [3], [["list", 7, []]], [["setting", "a.b", 1]], [["list"]]])
+def test_batch_jsons_values_not_of_their_shape_are_passed_by(values):
+    doc = apply.batch_doc([], IDS["Studio"], 0) | {"values": values}
+    if isinstance(values, list):
+        assert apply.batch_of(doc).values == ()
+    else:
+        with pytest.raises(apply.BatchError):
+            apply.batch_of(doc)
+
+
+@pytest.mark.realdisk
 def test_a_base_kept_and_read_back_and_the_sync_files_read_at_start(tmp_path):
     from musikata_core.sync import replica
 
     root = tmp_path / "music"
     (root / ".musikata" / "sync").mkdir(parents=True)
+    root_json(root)
     rows = {"a.wav": record.Row("a.wav", 3, "a" * 64, "b" * 64, "c" * 64, {"title": "A"})}
     base = replica.Base(replica.library_of(rows), {})
     assert folder.save_base(str(root), LIB, base)

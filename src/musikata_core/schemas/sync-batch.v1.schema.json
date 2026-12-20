@@ -18,6 +18,27 @@
       "items": {
         "$ref": "#/$defs/step"
       }
+    },
+    "values": {
+      "type": "array",
+      "description": "The playlists' lists and rules written after the steps: each its scope, its path and its value",
+      "items": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "prefixItems": [
+          {
+            "enum": [
+              "list",
+              "rule"
+            ]
+          },
+          {
+            "type": "string",
+            "minLength": 1
+          }
+        ]
+      }
     }
   },
   "required": [

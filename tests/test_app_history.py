@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import tree
-from fakes import FakeClock, FakeJournal, fill
+from fakes import FakeClock, FakeJournal, fill, root_json
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from waits import WAIT
@@ -665,6 +665,7 @@ def test_every_trash_a_save_makes_keeps_its_place_for_sync_while_paired(root, ch
     from musikata_core.sync import apply
 
     music, index, paths = root
+    root_json(music)
     bin_ = tmp_path / "Bin"
     bin_.mkdir()
 

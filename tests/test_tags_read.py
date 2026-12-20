@@ -9,6 +9,7 @@ import importlib
 import os
 import shutil
 import sys
+import types
 
 import mutagen
 import mutagen.apev2
@@ -351,3 +352,48 @@ def test_the_tags_a_song_keeps_without_showing_are_read_from_each_kind(audio, tm
     assert tags.kept(bare) == []
     with pytest.raises(tags.TagReadError):
         tags.kept(str(tmp_path / "gone.flac"))
+
+
+# ---------- what others wrote, for the non-sound fingerprint (A8.12)
+
+
+def test_what_others_wrote_that_mutagen_cant_read_counts_as_its_bytes(tmp_path):
+    """An ID3 frame Mutagen can't parse and an MP4 atom it couldn't read are another program's:
+    each counted, so a change of it is one; and numbers, enums and bytes in a frame as plain
+    data, the same each time."""
+
+    class Tags(dict):
+        unknown_frames = [b"XYZW\x00\x00\x00\x02\x00\x00ab"]
+
+    frame = id3.PRIV(owner="Other", data=b"\x00\xff")
+    adjusted = id3.RVA2(desc="track", channel=1, gain=-6.5, peak=0.5)
+    sync = id3.SYLT(encoding=3, lang="eng", format=2, type=1, desc="", text=[("la", 10)])
+    held = Tags({f.HashKey: f for f in (frame, adjusted, sync)})
+    file = types.SimpleNamespace(tags=held)
+    found = dict(tag_read.others_of("wav", file, "none"))
+    assert found["?XYZW"] == '{"bytes":"6162"}'
+    assert "'data': {'bytes': '00ff'}" in found[frame.HashKey]
+    assert "'gain': -6.5" in found[adjusted.HashKey] and "'channel': 1" in found[adjusted.HashKey]
+    assert "'text': [['la', 10]]" not in "".join(found.values())  # MusiKata's own: the lyrics
+
+    class Atoms(dict):
+        _failed_atoms = {"tmpo": [b"\x01"], "\xa9nam": [b"x"]}
+
+    file = types.SimpleNamespace(tags=Atoms({"----:com.other:THING": [b"1"], "\xa9nam": ["Own"]}))
+    found = dict(tag_read.others_of("aac", file, "none"))
+    assert "\xa9nam" not in found and "!\xa9nam" not in found  # MusiKata's own: the title
+    assert "31" in found["----:com.other:THING"]
+    assert all(tag_read.others_of(k, types.SimpleNamespace(tags=None), "none") == ()
+               for k in ("wav", "aac", "flac"))  # fmt: skip
+
+
+def test_plain_data_of_each_kind_a_tag_holds():
+    import enum
+
+    class Kind(enum.IntEnum):
+        COVER = 3
+
+    plain = tag_read._plain
+    assert plain(Kind.COVER) == 3 and plain(True) is True and plain(1.5) == 1.5
+    assert plain(bytearray(b"a")) == {"bytes": "61"} and plain((1, "x")) == [1, "x"]
+    assert plain(id3.ID3TimeStamp("2019-05")) == "2019-05"  # anything else: its text

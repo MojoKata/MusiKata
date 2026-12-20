@@ -166,13 +166,6 @@ def read_whole(fileobj: BinaryIO, name: str) -> Whole:
     return Whole(tags, info, _pictures(kind, f, name), others_of(kind, f, fileobj))
 
 
-def others(path: str, name: str | None = None) -> tuple[tuple[str, str], ...]:
-    """`others_of` the song at `path` (`name`: as for `open_song`)."""
-    with open(path, "rb") as fileobj:
-        kind, f = open_song(path, name, fileobj)
-        return others_of(kind, f, fileobj)
-
-
 def others_of(
     kind: str, f: mutagen.FileType, fileobj: BinaryIO | str
 ) -> tuple[tuple[str, str], ...]:

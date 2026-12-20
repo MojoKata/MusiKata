@@ -108,6 +108,8 @@ log = logging.getLogger(__name__)
 
 SYSTEMCTL_S = 5.0  # seconds systemctl has to answer before the help names the ports alone
 STOP_S = 3.0  # seconds the thread has to close everything when the engine closes
+DROP_EVERY = 3600.0  # seconds: whatever the log may drop is dropped this often
+DROP_MANY = 500  # and, each minute, this many entries or more
 CALL_S = 30.0  # seconds a test's `call` waits for the sync thread
 TIMER_RESTARTS = 10  # the timer started again this many times at most, then the error stands
 AGAIN_S = 10.0  # seconds Pair again waits for the computers heard to give their names
@@ -649,7 +651,7 @@ class Engine:
         # what its holder said of it, since when its holder has had no connection here (None: it
         # has one), whether that has been long enough to say; and whose it was when taken
         self._claim_id = ""
-        self._claim_at = 0.0
+        self._claim_at = self._drop_at = 0.0
         self._claimed_by = self._took_from = ""
         self._claim_answer: claim.Answer | None = None
         self._claim_broken = self._claim_away = False
@@ -1412,7 +1414,8 @@ class Engine:
                 whole=lambda p: _whole(root.root, p),
             )  # fmt: skip
         with self._rlock:
-            r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling)
+            r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling,
+                      folders.Values(root.root).holds)  # fmt: skip
         self._look_at_claim()
         self._wake_r = asyncio.Event()
         self._folder_timer = self._loop.create_task(self._tick_folder())
@@ -1549,17 +1552,27 @@ class Engine:
             ), "scanning the music folder")  # fmt: skip
         else:
             with self._rlock:
-                job = r.batch()
-            if job is None:
+                begun = r.begin()
+            if begun is None:
                 return
             disk, values = self._disk, folders.Values(root.root)
             assert disk is not None and self._reader is not None
             looker: folders.Reader = self._reader
+            made: list[replica.Batch] = []
+
+            def work() -> replica.Done:
+                """Worked out with no lock held (M7 of the S9 review: a save, or a message, never
+                waits for it), then run."""
+                worked = begun.work()
+                with self._rlock:
+                    made.append(r.planned(begun, worked))
+                return made[0].run(disk, values.write, looker, looker.wrote)
+
             self._job = "batch"
             self._spawn(self._folder_job(
-                lambda: job.run(disk, values.write, looker, looker.wrote),
-                lambda done: self._ran(job, done),
-                lambda: self._call(lambda r: r.failed(job)),
+                work,
+                lambda done: self._ran(made[0], done),
+                lambda: self._call(lambda r: r.failed(made[0] if made else None)),
             ), "applying a batch")  # fmt: skip
 
     async def _folder_job(
@@ -1759,13 +1772,18 @@ class Engine:
 
     def _drop(self) -> None:
         """Each minute: the log's marks kept where they changed, and the drop rule run, the merge
-        base moved forward over what it drops (A8.10, decision 3 of Dec 12)."""
+        base moved forward over what it drops (A8.10, decision 3 of Dec 12): DROP_MANY entries at
+        least, or once an hour any (M7 of the S9 review: each drop writes the base whole)."""
+        now = self.clock.monotonic()
+        hourly = now >= self._drop_at
+        if hourly:
+            self._drop_at = now + DROP_EVERY
 
         def drop(r: replica.Replica) -> replica.Out:
             r.keep_marks()
             if r.unwritten and r.write_record():  # record.json written at last: batches go on
                 r.due = True
-            return r.drop()
+            return r.drop(1 if hourly else DROP_MANY)
 
         self._call(drop)
 
