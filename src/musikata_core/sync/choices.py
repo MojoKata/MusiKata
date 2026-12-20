@@ -21,19 +21,28 @@ with every value it had; and an Undo of that, chooses again. A file a choice sen
 back with it: sync restores it from the trash of a copy that has it (A8.14). One file of an entry
 undone alone is an edit by hand, with no `unsettle`.
 
+**The listings that aren't conflicts** (R20.14 to R20.17). A song missing on a computer: `trash`,
+everywhere, or `send`, back to it. Many deletes held: `trash` lets them go, and `keep` logs the
+songs kept here again as files, which brings them back on every copy (`also`); neither can be
+undone, as every copy has acted on it. A song only here (`only_here`): sent to every copy as a new
+file, which Undo takes back as it does any file a batch added, or to this computer's trash. Names
+some copy can't make (`rename`): an ordinary save of moves, those of songs not here logged with it.
+
 A choice's moves to the trash aren't logged as `trash` entries of their own: the `settle` says them,
 so that its Undo takes them back."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from musikata_core import history, organize, scanner
-from musikata_core.sync import journal, listings, merge
+from musikata_core.sync import apply, journal, listings, merge, names
 from musikata_core.sync import log as logs
 from musikata_core.sync.journal import Wrote
+from musikata_core.sync.record import Row
 from musikata_core.tags import Batch, Job, Picture, compose
 
 ACTION = "settle"  # its entry's action in Change history
@@ -65,7 +74,7 @@ def jobs(
         return organize.move_jobs(
             root, [organize.Move(p, value, hash=h) for p, h in here if p != value]
         )
-    if name == merge.TRASH:
+    if name in (merge.TRASH, merge.MISSING):
         return [_trash(root, p, h) for p, h in here] if value == merge.TRASH else []
     if name == merge.FILES:
         left = [r.value for r in listing.rows if r.value not in value]
@@ -158,11 +167,19 @@ def choose(
     picture: Callable[[str], bytes | None] = lambda sha: None,
     songs: Sequence[Song] | None = None,
     trash: Callable[[str], Any],
+    kept_here: Callable[[], Sequence[Row]] = tuple,
 ) -> Batch[Any]:
     """The batch of a choice, to run off the GUI thread: its files written by `write` (a save's
     writer), moved (a place) or sent to the trash (`trash`), its entry `described` in Change
-    history (`record`), and all of it logged with the `settle`."""
-    record.choice(kept(listing, value, songs), lambda: settled(listing, value, songs))
+    history (`record`), and all of it logged with the `settle`. For many deletes kept, `kept_here`
+    gives the rows of those of its songs this copy holds, each with its whole hash."""
+
+    def also() -> list[Wrote]:
+        back = kept_here() if (listing.field, value) == (apply.DELETES, apply.KEEP) else ()
+        files = [Wrote(logs.FILE, c) for c in apply.send_back(back)]
+        return [*files, *settled(listing, value, songs)]
+
+    record.choice(kept(listing, value, songs), also)
     return Batch(
         jobs(listing, value, root, where, picture, songs),
         history.with_covers(write, history.folder_of(root), trash),
@@ -173,14 +190,62 @@ def choose(
     )
 
 
+def only_here(
+    song: Song,
+    value: str,
+    root: str,
+    row: Callable[[], Row | None],
+    *,
+    record: history.Recording,
+    described: str,
+    trash: Callable[[str], Any],
+) -> Batch[Any]:
+    """The batch of a choice on a song only this copy holds (R20.14): `send` logs it as a new file
+    (`row`, with its whole hash; None: it can't be read, nothing sent), its entry in Change history
+    one that added it, so that its Undo asks first, then moves it to the trash on every computer;
+    `trash` moves it to this computer's."""
+    path, hash_ = song
+    if value == listings.TRASH:
+        return Batch([_trash(root, path, hash_)], organize.trasher(trash), record=record,
+                     action=ACTION, description=described)  # fmt: skip
+    record.note(history.FileChange(path, hash_, {}, added=True))
+
+    def sent() -> list[Wrote]:
+        found = row()
+        return [Wrote(logs.FILE, c) for c in apply.send_back([found] if found else [])]
+
+    record.with_it(sent)
+    return Batch([], organize.trasher(trash), record=record, action=ACTION,
+                 description=described, then=lambda: True)  # fmt: skip
+
+
+def rename(
+    renamed: Mapping[str, str],
+    idents: Mapping[str, str],
+    root: str,
+    *,
+    record: history.Recording,
+    described: str,
+) -> Batch[Any]:
+    """Rename everywhere (R20.17): each path of `renamed` (`names.renames`) to the name every copy
+    can make, as an ordinary save of moves; a file that isn't here (its name is one this computer
+    can't make) has its move logged with them (`idents`, each path's hash)."""
+    here = {p: to for p, to in renamed.items() if os.path.lexists(scanner.full_path(root, p))}
+    rest = {p: to for p, to in renamed.items() if p not in here and p in idents}
+    moves = [organize.Move(p, to, hash=idents.get(p)) for p, to in sorted(here.items())]
+    record.with_it(lambda: [Wrote(logs.MOVE, c) for c in names.rename_changes(rest, idents)])
+    return Batch(organize.move_jobs(root, moves), organize.move_file, record=record, action=ACTION,
+                 description=described, then=lambda: bool(rest))  # fmt: skip
+
+
 def undoing(entry: history.Entry, log_: journal.Journal | None, record: history.Recording) -> bool:
     """Has `record`, the Undo of `entry` whole, log its choice's Undo too and keep it in its own
     entry: an `unsettle` for a choice, the choice again for an Undo of one. Whether `entry` was a
     choice, and one that can still be taken back: a trash or files at one path, no longer in this
     copy's log (every copy applied it long ago), can't be."""
     k = read(entry.settle)
-    if k is None:
-        return False
+    if k is None or k.listing.field == apply.DELETES:
+        return False  # (many deletes: every copy has acted on them)
     if k.undo:
         record.choice(
             kept(k.listing, k.value, k.songs), lambda: settled(k.listing, k.value, k.songs)

@@ -38,6 +38,14 @@ the listing, so it closes every value its copy had seen and a value set apart fr
 listing again, the choice among its rows; an unsettle puts the rows back. The many-deletes hold's
 settle (`apply.Hold.listing`) is this shape too, read by `apply.settled`.
 
+**Listings that aren't conflicts** have one row. `missing`: a file one computer's scan found gone
+(`key`, its computer), a listing a song, or one for them all past 20 in one scan; worked out from
+the `missing` entries, and kept once those are dropped, until it is settled (`trash`, everywhere,
+or `send`, back to that computer), the song is in the library no longer, or that computer has it
+again (`missing`); its computer fetches none of these back meanwhile (`away`). `alone`: a song only
+this copy holds, compared back in (A8.12), its own listing, of no entry and never logged. `apply`: a
+change that can't be applied here (`failing`, from `aside.json`), worked out each time.
+
 **listings.json** (`sync-listings.v1.schema.json`, A2.10), read in its shapes: a listing or row
 missing what it needs, or of another type, set apart and said, and written back as it was; the
 fields this version doesn't know kept, the file's, each listing's and each row's, through a
@@ -52,9 +60,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from musikata_core.sync import log as logs
-from musikata_core.sync.merge import Conflict, Ref, canonical
+from musikata_core.sync.merge import Conflict, Ref, canonical, nfc
 
 FORMAT = 1
+MISSING, ALONE, APPLY = "missing", "alone", "apply"  # the listings that aren't conflicts: fields
+TRASH, SEND = "trash", "send"  # what settles a missing song, or one only here
+TOGETHER = 20  # past this many songs missing in one scan, one listing for them all (R20.16)
+ONE_ROW = frozenset({MISSING, ALONE})  # kept in listings.json with their one row
 Song = tuple[str, str | None]  # a song's path and audio hash (a file's at one path: no hash)
 
 _LISTING = ("id", "field", "key", "songs", "rows", "ahead", "trashed")
@@ -255,6 +267,92 @@ def closed(entries: Iterable[logs.Entry]) -> frozenset[str]:
     return frozenset(lid for ref, lid in chosen if canonical(list(ref)) not in undone)
 
 
+# ---------- missing, only here, can't be applied (R20.14 to R20.16)
+
+
+def _own_id(*parts: Any) -> str:
+    return hashlib.sha256(canonical(list(parts)).encode()).hexdigest()
+
+
+def _named(e: logs.Entry) -> list[Song]:
+    """The songs an entry's changes name, each by its path and hash, one not of its shape passed
+    by."""
+    changes = e.obj.get("changes")
+    return [(nfc(c["path"]), c["hash"].lower()) for c in (changes if isinstance(changes, list)
+            else ()) if isinstance(c, dict) and isinstance(c.get("path"), str)
+            and isinstance(c.get("hash"), str)]  # fmt: skip
+
+
+def missing(
+    entries: Iterable[logs.Entry],
+    kept: Iterable[Listing],
+    names: Mapping[str, Collection[tuple[str, str]]],
+) -> list[Listing]:
+    """The songs missing on a computer (R20.15), as listings: those the `missing` entries held say,
+    and those `kept` whose entry was dropped since; but for those settled (`closed`), those no
+    longer in the library (`names`, `merge.Outcome`'s: each file's every name), and those that
+    computer has logged again since, found after all. In order of id."""
+    entries = list(entries)
+    there = {(nfc(p), h) for ns in names.values() for p, h in ns}
+    again: dict[tuple[str, str | None], int] = {}  # a log and a file's hash: its latest `file`
+    found: dict[str, Listing] = {}
+    held = {(e.log, e.n) for e in entries}
+    for e in entries:
+        if not e.readable or e.computer is None:
+            continue
+        if e.kind == logs.FILE:
+            for _, h in _named(e):
+                again[e.log, h] = max(again.get((e.log, h), 0), e.n)
+        if e.kind != logs.MISSING:
+            continue
+        songs = sorted(set(_named(e)), key=_song_key)
+        each = [tuple(songs)] if len(songs) > TOGETHER else [(s,) for s in songs]
+        for group in each:
+            lid = _own_id(MISSING, e.computer, e.log, e.n, [list(s) for s in group])
+            row = Row(MISSING, (e.computer,), ((e.log, e.n),), e.time, group, False)
+            found[lid] = Listing(lid, MISSING, (row,), group, e.computer)
+    for x in kept:
+        if x.field == MISSING and (x.id in found or not x.entries <= held):
+            found[x.id] = dataclasses.replace(found.get(x.id, x), extra=x.extra)
+    done, out = closed(entries), []
+    for x in found.values():
+        since = {r for row in x.rows for r in row.entries}
+        songs_ = tuple(s for s in x.songs if s in there
+                       and not any(again.get((k, s[1]), 0) > n for k, n in since))  # fmt: skip
+        if songs_ and x.id not in done:
+            rows = tuple(dataclasses.replace(r, songs=songs_) for r in x.rows)
+            out.append(dataclasses.replace(x, songs=songs_, rows=rows))
+    return sorted(out, key=lambda x: x.id)
+
+
+def away(found: Iterable[Listing], computer: str) -> frozenset[tuple[str, str]]:
+    """The songs (path, hash) missing on `computer` and not settled: not fetched back to it until
+    they are (R20.15)."""
+    return frozenset((p, h) for x in found if x.field == MISSING and x.key == computer
+                     for p, h in x.songs if h is not None)  # fmt: skip
+
+
+def alone(songs: Iterable[Song], computer: str) -> list[Listing]:
+    """The "Only on this computer" listings (R20.14): one a song only this copy holds."""
+    out = []
+    for s in songs:
+        row = Row(ALONE, (computer,), (), None, (s,), False)
+        out.append(Listing(_own_id(ALONE, computer, list(s)), ALONE, (row,), (s,)))
+    return sorted(out, key=lambda x: x.id)
+
+
+def failing(changes: Iterable[Any]) -> list[Listing]:
+    """The "Couldn't apply" listings (R20.16): one a song set aside and listed (`aside.listed`:
+    its reason, and what it said, the row's value). Worked out each time, never kept nor settled:
+    Retry tries it again, and it goes once it is applied."""
+    out = []
+    for c in changes:
+        song = (c.path, c.hash or None)
+        row = Row({"reason": c.reason, "detail": c.detail}, (), (), c.since, (song,), False)
+        out.append(Listing(_own_id(APPLY, *song), APPLY, (row,), (song,)))
+    return sorted(out, key=lambda x: x.id)
+
+
 # ---------- names some copy can't make (R20.17)
 
 NAMED = "name"  # a "Can't be named" listing's field; its key the computer
@@ -410,7 +508,7 @@ def _listing_of(v: Any) -> Listing:
         rows = tuple(_row_of(r) for r in _list(v.get("rows"), "rows"))
     except _Wrong as why:
         raise _Wrong(f"listing {lid}: {why}") from None
-    if len(rows) < 2:
+    if len(rows) < (1 if name in ONE_ROW else 2):
         raise _Wrong(f"listing {lid}: fewer than two rows")
     extra = {k: x for k, x in v.items() if k not in _LISTING}
     trashed = v.get("trashed") is True

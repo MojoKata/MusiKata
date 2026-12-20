@@ -207,6 +207,7 @@ class World:
             save_marks=old.keeper.save_marks,
         )
         old.disk.ready = new.transfers.ready
+        new.kept = old.replica.kept  # listings.json, written before what it says is dropped
         old.replica = new
         new.recover(
             old.disk.batch, old.disk.look, respelled=old.disk.mend, spelling=old.disk.spelling
@@ -295,6 +296,16 @@ class World:
         scan = replica.Scan(started, rows, excluded=sorted(c.ignored),
                             whole=lambda p: c.disk.files[p].sha256)  # fmt: skip
         self._take(i, c.replica.scanned(scan))
+
+    def says(self, i: int, kind: str, *changes: dict[str, Any], **more: Any) -> Any:
+        """Copy `i` logs an entry that writes nothing of its folder here (a choice, say); it."""
+        c = self.copy(i)
+        r = c.replica
+        e = r.log.make(c.computer, self.clock.ms + T0_MS, kind, "said", list(changes), **more)
+        assert r._kept(e)
+        r.due = True
+        self._take(i, r.pump())
+        return e
 
     def value(self, i: int, kind: str, change: dict[str, Any]) -> None:
         """Copy `i` logs a value kept beside the files (a setting, an exclusion, a color, a
@@ -408,7 +419,10 @@ class World:
             c.disk.ops, c.disk.crash_at = 0, c.crash
             try:
                 done = job.run(
-                    c.disk, lambda scope, key, value, c=c: _write(c, scope, key, value), c.disk.look
+                    c.disk,
+                    lambda scope, key, value, c=c: _write(c, scope, key, value),
+                    c.disk.look,
+                    whole=lambda p, c=c: c.disk.files[p].sha256,
                 )
             except Crash:
                 self.crashes += 1

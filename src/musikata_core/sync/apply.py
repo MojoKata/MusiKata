@@ -602,20 +602,6 @@ def settle_change(hold: Hold, value: str) -> dict[str, Any]:
     return listings.settle_change(hold.listing, value)
 
 
-def away(entries: Iterable[logs.Entry], computer: str) -> frozenset[tuple[str, str]]:
-    """The names (path, hash) of the files `computer`'s own scans logged `missing`: not fetched
-    back to it (R20.15)."""
-    out = set()
-    for e in entries:
-        if e.kind == logs.MISSING and e.readable and e.computer == computer:
-            changes = e.obj.get("changes")
-            for c in changes if isinstance(changes, list) else ():
-                song = _song_of(c)
-                if song is not None:
-                    out.add(song)
-    return frozenset(out)
-
-
 def send_back(rows: Iterable[Row]) -> list[dict[str, Any]]:
     """`file` changes for the files a `keep` keeps here (each with its whole hash), which send
     them back to every copy that trashed them."""

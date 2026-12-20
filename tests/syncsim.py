@@ -94,6 +94,7 @@ from musikata_core.sync import (
     cluster,
     journal,
     keys,
+    listings,
     merge,
     names,
     pairing,
@@ -1220,7 +1221,8 @@ class Sim:
         c = self.copies[i]
         assert c.record is not None
         applied = self.applied(i)
-        settled, away = apply.settled(applied), apply.away(applied, c.computer)
+        settled = apply.settled(applied)
+        away = listings.away(listings.missing(applied, (), out.names), c.computer)
         if c.traits is not None:  # the cluster's strictest rule, by every member's `allow`
             view = c.view()
             members = {m.computer for m in view.members} if view is not None else {

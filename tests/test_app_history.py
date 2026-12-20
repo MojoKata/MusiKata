@@ -744,6 +744,8 @@ def test_change_history_undoes_a_choice_that_wrote_no_file_and_one_that_trashed(
     assert undone(kept) == "Undone: Kept 30 days" and said()[-1] == "unsettle"
     assert undone(trashed) == "Undone: Moved Small Hours to the trash"
     assert said() == ["settle", "settle", "unsettle", "unsettle"]
+    held = listings.Listing("d" * 64, "deletes", (listing("x", 1).rows[0],), (), "laptop")
+    assert undone(choose(held, "keep", "Kept them")) == history_bridge.SETTLED
     j.detach()  # its settle no longer held
     again = choose(listing("trash", "trash", "tags"), "trash", "Moved it again")
     assert undone(again) == history_bridge.IN_TRASH

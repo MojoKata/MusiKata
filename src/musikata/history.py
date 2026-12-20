@@ -44,6 +44,7 @@ FILES = 3  # the files an entry shows until it is opened whole
 NOT_THERE = "Nothing can be undone while the music folder isn't available"  # R2.10
 MESSAGE_MS = 8_000  # how long a message stays (R6.7: short-lived)
 IN_TRASH = "Undo can't take files out of the trash"  # R2.11
+SETTLED = "This choice can't be undone: every computer has acted on it"  # R20.16's deletes
 DELETED = "Undo can't bring back files deleted for good"  # R2.12's Delete
 # why an action that would change the root's files is disabled: its .musikata can't be written, so
 # no Undo could be kept (R1.5.2; app.Library.writeNote)
@@ -634,6 +635,9 @@ class ChangeHistory(QObject):
                 record = self.recording(name)
                 journal = self.journal if isinstance(self.journal, sync_journal.Journal) else None
                 self._taking = record if choices.undoing(entry, journal, record) else None
+                if self._taking is None and not entry.files:  # nothing else of it to undo
+                    self._planned.emit(SETTLED)
+                    return
             self._planned.emit(planned)
 
         self._submit(job)

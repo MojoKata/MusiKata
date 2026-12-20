@@ -78,8 +78,9 @@ be told); else the file at the path (replaced since):
   among its rows; two made apart are two values, the latest landed. Its trash listing's choice is
   `trash` (a trash) or a kept row (a change that keeps the song); its files at one path's, the
   files kept, each other file its author had seen sent to the trash, so two made apart keep every
-  file either kept, listed again. A place chosen, or a field, keeps no song from a trash. The
-  many-deletes hold's (`deletes`) is `apply`'s;
+  file either kept, listed again. A missing song's choice `trash` is a trash; `send` changes
+  nothing here (its computer fetches it back, `listings.away`). A place chosen, or a field, keeps
+  no song from a trash. The many-deletes hold's (`deletes`) is `apply`'s;
 - `unsettle` (a choice's Undo: `settle`, the one it undoes, and `rows`, the listing's values)
   puts the rows' values back on the songs it names, each with its entry, as they were before the
   choice; for a trash or files at one path, it takes back what its settle judged.
@@ -110,6 +111,7 @@ Ref = tuple[str, int]  # an entry: its log identity and number
 
 # what a conflict is about, beside a tag's name
 RATING, PLACE, TRASH, FILES, OUTSIDE = "rating", "place", "trash", "files", "outside"
+MISSING = "missing"  # a listing of a file a scan found gone (`listings.missing`)
 # the scopes of the values kept beside the files (`Library.values`), each set by its kinds;
 # `colour`, British, as the listings already written have it
 SETTING, EXCLUDED, DISMISSED, RULE, COLOR, LIST = (
@@ -1176,15 +1178,20 @@ class _Landing:
             if frontier:  # (an Undo with nothing to put back: none)
                 self.values[name, key] = frontier
             return
-        if c.get("key") is not None:
+        if c.get("key") is not None and name != MISSING:  # (its computer)
             raise _Bad("a song's listing has no key")
-        if undo and name in (TRASH, FILES):
+        if undo and name in (TRASH, FILES, MISSING):
             self._withdraw(_ref(c.get("settle")))
             return
         if name == FILES:
             self._keep_files(e, c, value)
             return
         songs = self._songs_of(c)
+        if name == MISSING:  # a song missing on a computer: to the trash everywhere, or back to it
+            for _, s in songs if value == TRASH else ():
+                self.judged.setdefault(e.ref, []).append(s.sid)
+                self._trash_by(s, e)
+            return
         if name == TRASH:
             if not isinstance(value, str):
                 raise _Bad("value isn't a row's")
